@@ -110,8 +110,20 @@ async function chatMember(env, chatId, userId) {
   const r = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
   return r && r.ok ? r.result : null;
 }
+const RANK_LABELS = { primary_dev: "مطور اساسي", dev: "مطور", owner: "مالك" };
+const RANK_LEVEL = { owner: 1, dev: 2, primary_dev: 3 };
+async function rankOf(env, chatId, userId) {
+  if (String(userId) === String(env.OWNER_ID)) return "basic_owner"; // المالك الاساسي
+  return await env.PROT.get(`r:${chatId}:${userId}`);
+}
+async function rankLevel(env, chatId, userId) {
+  const r = await rankOf(env, chatId, userId);
+  if (r === "basic_owner") return 4;
+  return RANK_LEVEL[r] || 0;
+}
 async function isAdmin(env, chatId, userId) {
   if (String(userId) === String(env.OWNER_ID)) return true;
+  if (await env.PROT.get(`r:${chatId}:${userId}`)) return true;
   const m = await chatMember(env, chatId, userId);
   return !!m && (m.status === "creator" || m.status === "administrator");
 }
@@ -357,10 +369,17 @@ const HELP_TEXT = `🛡 <b>أوامر الحماية</b>
 • تحذير — تحذيرات — تصفير تحذيرات
 
 <b>الإدارة:</b>
+• تفعيل — تعطيل
 • مسح / تنظيف — تثبيت — فك التثبيت
 • الصمت — فك الصمت
 • رفع مشرف — تنزيل مشرف — المشرفين
 • المحظورين — المكتومين
+
+<b>الرتب (بالرد على العضو):</b>
+• رفع/تنزيل مطور اساسي (المالك الاساسي بس)
+• رفع/تنزيل مطور — رفع/تنزيل مالك
+• تنزيل من جميع الرتب — رتبتي — رتبته
+• المطورين الاساسيين — المطورين — المالكين
 
 <b>الأقفال:</b>
 قفل / فتح + واحد من:
@@ -665,6 +684,70 @@ async function handleCommand(env, msg) {
     return;
   }
 
+  // ---- ranks (رتب السورس) ----
+  const rankCmd = /^رفع مطور (اساسي|أساسي)$/.test(raw) ? ["primary_dev", 4]
+    : /^تنزيل مطور (اساسي|أساسي)$/.test(raw) ? ["primary_dev", 4, true]
+    : /^رفع مطور$/.test(raw) ? ["dev", 3]
+    : /^تنزيل مطور$/.test(raw) ? ["dev", 3, true]
+    : /^رفع مالك$/.test(raw) ? ["owner", 3]
+    : /^تنزيل مالك$/.test(raw) ? ["owner", 3, true]
+    : /^تنزيل من جميع الرتب$/.test(raw) ? ["all", 3, true]
+    : null;
+  if (rankCmd) {
+    const [rank, need, demote] = rankCmd;
+    if ((await rankLevel(env, chatId, from.id)) < need) { await send(env, chatId, "❌ الأمر ده لأصحاب الرتب العليا بس."); return; }
+    const target = await resolveTarget(env, msg, "");
+    if (!target) { await send(env, chatId, "❌ رد على رسالة العضو."); return; }
+    if (String(target.id) === String(env.OWNER_ID)) { await send(env, chatId, "❌ ده المالك الاساسي، رتبته ثابتة."); return; }
+    const key = `r:${chatId}:${target.id}`;
+    if (demote) {
+      if (rank === "all") await env.PROT.delete(key);
+      else {
+        const cur = await env.PROT.get(key);
+        if (cur === rank) await env.PROT.delete(key);
+      }
+      await send(env, chatId, `⌔ العضو › ${link(target)}\n⌔ تم تنزيله من ${rank === "all" ? "جميع الرتب" : "رتبة " + RANK_LABELS[rank]} ✅`);
+    } else {
+      await env.PROT.put(key, rank);
+      await send(env, chatId, `⌔ العضو › ${link(target)}\n⌔ تم رفعه ${RANK_LABELS[rank]} ✅`);
+    }
+    return;
+  }
+  if (/^رتبتي$/.test(raw) || /^رتبته$/.test(raw)) {
+    const target = raw === "رتبته" ? await resolveTarget(env, msg, "") : from;
+    if (!target) { await send(env, chatId, "❌ رد على رسالة العضو."); return; }
+    const r = await rankOf(env, chatId, target.id);
+    const label = r === "basic_owner" ? "المالك الاساسي" : (RANK_LABELS[r] || "عضو");
+    await send(env, chatId, `⌔ العضو › ${link(target)}\n⌔ رتبته: ${label}`);
+    return;
+  }
+  if (/^(المطورين الاساسيين|المطورين الأساسيين|المطورين|المالكين)$/.test(raw)) {
+    const want = raw.startsWith("المطورين الاساسيين") || raw.startsWith("المطورين الأساسيين") ? "primary_dev" : raw === "المطورين" ? "dev" : "owner";
+    const l = await env.PROT.list({ prefix: `r:${chatId}:` });
+    const ids = [];
+    for (const k of l.keys) {
+      const v = await env.PROT.get(k.name);
+      if (v === want) ids.push(k.name.split(":")[2]);
+    }
+    await send(env, chatId, ids.length
+      ? `⌔ قائمة ${RANK_LABELS[want]} (عدد ${ids.length}):` + ids.slice(0, 40).map((i) => `\n• <a href="tg://user?id=${i}">${i}</a>`).join("")
+      : `مفيش ${RANK_LABELS[want]} لسه.`);
+    return;
+  }
+  if (/^تفعيل$/.test(raw)) {
+    if (!(await isAdmin(env, chatId, from.id))) { await notAdmin(env, chatId); return; }
+    const g = await env.PROT.get("g:" + chatId);
+    await env.PROT.put("g:" + chatId, msg.chat.title || "جروب");
+    await send(env, chatId, g ? "⌔ الجروبه مفعله بالفعل ✅" : "⌔ تم تفعيل الجروبه ✅\nابعت «الاوامر» تشوف كل الأوامر.");
+    return;
+  }
+  if (/^تعطيل$/.test(raw)) {
+    if (String(from.id) !== String(env.OWNER_ID)) { await send(env, chatId, "❌ الأمر ده للمالك الاساسي بس."); return; }
+    await env.PROT.delete("g:" + chatId);
+    await send(env, chatId, "⌔ تم تعطيل الجروبه — البوت مش هيتدخل فيها تاني لحد ما تتفعل من جديد.");
+    return;
+  }
+
   // lists
   if (/^المشرفين$/.test(raw)) {
     const r = await tg(env, "getChatAdministrators", { chat_id: chatId });
@@ -860,7 +943,7 @@ async function handleUpdate(env, update, ctx) {
     if (msg.left_chat_member) { await handleLeftMember(env, msg); return; }
     if (msg.text && msg.chat.type !== "private") {
       const t = normalize(msg.text);
-      const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين)/.test(t);
+      const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين|تفعيل|تعطيل|رتبتي|رتبته|المطورين|المالكين)/.test(t);
       if (isCmd) { await handleCommand(env, msg); return; }
     } else if (msg.text && msg.chat.type === "private") {
       if (env.IS_FACTORY) { await factoryMessage(env, msg); return; }
