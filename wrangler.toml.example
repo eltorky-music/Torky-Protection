@@ -1,0 +1,13 @@
+# اختياري: للي بيستخدم wrangler CLI بدل الداش بورد
+name = "torky-protection"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "PROT"
+id = "حط-ايدي-النيم-سبيس-هنا"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+# والتوكن يتحط بأمر: wrangler secret put BOT_TOKEN
