@@ -1,13 +1,13 @@
 // ============================================================
 // 🛡 سورس التركي للحماية — Torky Protection Source
-// سورس حماية جروبات تليجرام بالأوامر المصرية — مجاني ومفتوح
+// سورس حماية جروبات تليجرام بالأوامر المصرية + مصنع بوتات مجاني — مفتوح
 // تطوير: محمود التركي (Eltorky) — جميع الحقوق محفوظة
 // يعمل على Cloudflare Workers (مجانًا للأبد — بدون سيرفر)
 // Bindings المطلوبة: secret باسم BOT_TOKEN + KV namespace باسم PROT
 // ============================================================
 
 // ============ إعدادات السورس — عدّل هنا بس ============
-const OWNER_ID = 1722606117; // ← حط رقم الايدي بتاعك هنا (تجيبه من @userinfobot)
+const DEFAULT_OWNER_ID = 1722606117; // ← حط رقم الايدي بتاعك هنا (تجيبه من @userinfobot) — ده مالك المصنع
 const SOURCE_NAME = "سورس التركي للحماية 🛡";
 const DEV_LINE = "المطور: محمود التركي | سورس التركي للحماية — جميع الحقوق محفوظة";
 const WEBHOOK_SECRET = "torky-protection-wh-2026"; // ← غيّرها لأي كلمة سر عشوائية
@@ -111,22 +111,23 @@ async function chatMember(env, chatId, userId) {
   return r && r.ok ? r.result : null;
 }
 async function isAdmin(env, chatId, userId) {
-  if (String(userId) === String(OWNER_ID)) return true;
+  if (String(userId) === String(env.OWNER_ID)) return true;
   const m = await chatMember(env, chatId, userId);
   return !!m && (m.status === "creator" || m.status === "administrator");
 }
 async function isCreator(env, chatId, userId) {
-  if (String(userId) === String(OWNER_ID)) return true;
+  if (String(userId) === String(env.OWNER_ID)) return true;
   const m = await chatMember(env, chatId, userId);
   return !!m && m.status === "creator";
 }
 
-let cachedBotId = null;
+const botIdCache = new Map(); // token -> bot id
 async function botId(env) {
-  if (cachedBotId) return cachedBotId;
+  const tok = env.BOT_TOKEN;
+  if (botIdCache.has(tok)) return botIdCache.get(tok);
   const r = await tg(env, "getMe", {});
-  if (r && r.ok && r.result) cachedBotId = r.result.id;
-  return cachedBotId;
+  if (r && r.ok && r.result) { botIdCache.set(tok, r.result.id); return r.result.id; }
+  return null;
 }
 
 // ---------- In-memory guards (per isolate) ----------
@@ -311,7 +312,7 @@ async function handleNewMembers(env, msg) {
         `👋 أهلاً ${link(member)}!\nعشان تتأكد إنك إنسان، اضغط الزر اللي تحت خلال 5 دقايق وإلا هتتطرد تلقائيًا.`,
         { reply_markup: { inline_keyboard: [[{ text: "اضغط هنا للتحقق ✅", callback_data: "cap:" + member.id }]] } });
       const msgId = r && r.ok && r.result ? r.result.message_id : null;
-      await env.PROT.put(`c:${chatId}:${member.id}`, JSON.stringify({ ts: Date.now(), msgId }), { expirationTtl: 3600 });
+      await env.PROT.put(`c:${chatId}:${member.id}`, JSON.stringify({ ts: Date.now(), msgId, b: env.BOT_TAG || "" }), { expirationTtl: 3600 });
     } else if (s.welcome && !s.locks.welcomeOff) {
       await send(env, chatId, s.welcome.replace(/\{name\}/g, nameOf(member)).replace(/\{user\}/g, "@" + (member.username || member.id)));
     }
@@ -386,13 +387,13 @@ async function handleCommand(env, msg) {
   const from = msg.from;
   const raw = normalize(msg.text);
   const isPrivate = msg.chat.type === "private";
-  const isOwner = String(from.id) === String(OWNER_ID);
+  const isOwner = String(from.id) === String(env.OWNER_ID);
 
   // ---- DM / private ----
   if (isPrivate) {
     if (/^(start|البداية|ابدأ)/i.test(raw)) {
       await send(env, chatId,
-        `🛡 <b>${SOURCE_NAME}</b>\n\nأهلاً بيك! ده سورس حماية خاص — بيحمي الجروبات من الروابط والسبام والاختراق، بالأوامر المصرية.\n\nضيف البوت لجروبك واديله كل صلاحيات الأدمن، وبعدين ابعت «الاوامر» جوه الجروب.\n\n${DEV_LINE}`);
+        `🛡 <b>${SOURCE_NAME}</b>\n\nأهلاً بيك! أنا بوت حماية من سورس التركي — بحمي الجروبات من الروابط والسبام والاختراق، بالأوامر المصرية.\n\nضيف البوت لجروبك واديله كل صلاحيات الأدمن، وبعدين ابعت «الاوامر» جوه الجروب.\n\n${DEV_LINE}`);
       return;
     }
     if (isOwner && /^(الجروبات|جروباتي)$/.test(raw)) {
@@ -416,7 +417,7 @@ async function handleCommand(env, msg) {
     return;
   }
   if (/^(السورس|سورس|المطور|مطور)$/.test(raw)) {
-    await send(env, chatId, `🛡 <b>${SOURCE_NAME}</b>\nنسخة خاصة — حماية كاملة بالأوامر المصرية.\n${DEV_LINE}`);
+    await send(env, chatId, `🛡 <b>${SOURCE_NAME}</b>\nحماية كاملة بالأوامر المصرية — متنصبة من مصنع سورس التركي.\n${DEV_LINE}`);
     return;
   }
   if (/^(القوانين|قوانين)$/.test(raw)) {
@@ -562,7 +563,7 @@ async function handleCommand(env, msg) {
     const cmd = modMatch[1];
     const target = await resolveTarget(env, msg, modMatch[2] || "");
     if (!target) { await send(env, chatId, "❌ رد على رسالة العضو أو اكتب معرفه/ايديه بعد الأمر."); return; }
-    if (String(target.id) === String(OWNER_ID)) { await send(env, chatId, "❌ مينفعش تنفذ الأمر ده على مالك السورس."); return; }
+    if (String(target.id) === String(env.OWNER_ID)) { await send(env, chatId, "❌ مينفعش تنفذ الأمر ده على مالك البوت."); return; }
     if (await isAdmin(env, chatId, target.id)) { await send(env, chatId, "❌ مينفعش تنفذ الأمر ده على مشرف."); return; }
 
     if (cmd === "حظر") {
@@ -703,6 +704,151 @@ async function handleMyChatMember(env, upd) {
   }
 }
 
+
+// ---------- Factory (صانع بوتات الحماية) ----------
+const FACTORY_KB = {
+  keyboard: [
+    [{ text: "⌔ صنع بوت" }, { text: "⌔ حذف البوت" }],
+    [{ text: "⌔ الغاء" }]
+  ],
+  resize_keyboard: true,
+  persistent: true
+};
+const CANCEL_KB = { keyboard: [[{ text: "⌔ الغاء" }]], resize_keyboard: true };
+const MAX_BOTS = 100;
+const TOKEN_RE = /^\d{6,12}:[A-Za-z0-9_-]{30,}$/;
+
+async function sendKB(env, chatId, text, kb) {
+  return send(env, chatId, text, { reply_markup: kb || FACTORY_KB });
+}
+
+async function tenantCount(env) {
+  let n = 0, cursor;
+  do {
+    const l = await env.PROT.list({ prefix: "t:", limit: 1000, cursor });
+    n += l.keys.length;
+    cursor = l.list_complete ? undefined : l.cursor;
+  } while (cursor);
+  return n;
+}
+
+async function installTenant(env, uid, chatId, token) {
+  let me = null;
+  try { me = await (await fetch(API(token, "getMe"), { method: "POST" })).json(); } catch (e) {}
+  if (!me || !me.ok || !me.result || !me.result.is_bot) {
+    await sendKB(env, chatId, "⌔ التوكن غير صحيح تأكد منه", CANCEL_KB);
+    return;
+  }
+  const bot = me.result;
+  if (await env.PROT.get("t:" + bot.id)) {
+    await env.PROT.delete("st:" + uid);
+    await sendKB(env, chatId, "⌔ البوت ده متنصب قبل كده على المصنع.");
+    return;
+  }
+  if ((await tenantCount(env)) >= MAX_BOTS) {
+    await env.PROT.delete("st:" + uid);
+    await sendKB(env, chatId, "⌔ عذرًا، المصنع وصل للحد الأقصى من البوتات حاليًا — جرب تاني بعدين.");
+    return;
+  }
+  let wh = null;
+  try {
+    wh = await (await fetch(
+      API(token, "setWebhook") +
+        `?url=${encodeURIComponent(env.ORIGIN + "/t/" + bot.id)}` +
+        `&secret_token=${encodeURIComponent(WEBHOOK_SECRET)}` +
+        `&allowed_updates=${encodeURIComponent(JSON.stringify(["message", "edited_message", "callback_query", "my_chat_member", "chat_member"]))}`
+    )).json();
+  } catch (e) {}
+  if (!wh || !wh.ok) {
+    await sendKB(env, chatId, "⌔ حصل خطأ أثناء التنصيب — جرب تاني كمان شوية.", CANCEL_KB);
+    return;
+  }
+  await env.PROT.put("t:" + bot.id, JSON.stringify({ token, owner: uid, username: bot.username || "", ts: Date.now() }));
+  await env.PROT.put("u:" + uid, String(bot.id));
+  await env.PROT.delete("st:" + uid);
+  await sendKB(env, chatId,
+    `✅ تم تنصيب بوتك بنجاح: @${bot.username}\n\n` +
+    `شغّله في جروبك كده:\n` +
+    `1️⃣ ضيف البوت للجروب واديله صلاحيات الأدمن كاملة\n` +
+    `2️⃣ مهم جدًا: افتح @BotFather وابعت /setprivacy واختار بوتك واضغط Disable — وبعدها شيل البوت من الجروب وضيفه من جديد (من غير الخطوة دي البوت مش هيسمع الأوامر جوه الجروب)\n` +
+    `3️⃣ ابعت «الاوامر» جوه الجروب وجرب 🛡\n\n` +
+    `⋆ بوتك شغال بسورس التركي — حقوقك محفوظة بدون إعلانات ✅`);
+}
+
+async function factoryMessage(env, msg) {
+  const chatId = msg.chat.id;
+  const uid = msg.from.id;
+  const raw = (msg.text || "").trim();
+  const clean = raw.replace(/^⌔\s*/, "");
+
+  if (clean === "الغاء" || clean === "إلغاء") {
+    await env.PROT.delete("st:" + uid);
+    await sendKB(env, chatId, "⌔ تم الغاء امر صناعه البوت");
+    return;
+  }
+
+  const state = await env.PROT.get("st:" + uid);
+  if (state === "await_token") {
+    if (!TOKEN_RE.test(raw)) {
+      await sendKB(env, chatId, "⌔ ارسل التوكن الصحيح من @BotFather، او اضغط «⌔ الغاء»", CANCEL_KB);
+      return;
+    }
+    await installTenant(env, uid, chatId, raw);
+    return;
+  }
+
+  if (/^\/start/.test(raw) || clean === "البداية") {
+    await sendKB(env, chatId,
+      "⋆ مرحبا بك في صانع بوتات حمايه لسورس التركي المجاني💡.\n⋆ قم بتنصيب بوت مجاني الان وبحقوقك انت وقناتك ✅.");
+    return;
+  }
+  if (clean === "صنع بوت") {
+    const existing = await env.PROT.get("u:" + uid);
+    if (existing) {
+      const t = await env.PROT.get("t:" + existing, "json");
+      await sendKB(env, chatId,
+        `⌔ عندك بوت متنصب بالفعل${t && t.username ? " (@" + t.username + ")" : ""} — احذفه الأول من زرار «⌔ حذف البوت».`);
+      return;
+    }
+    await env.PROT.put("st:" + uid, "await_token", { expirationTtl: 900 });
+    await sendKB(env, chatId, "⌔ ارسل توكن بوتك الان", CANCEL_KB);
+    return;
+  }
+  if (clean === "حذف البوت") {
+    const bid = await env.PROT.get("u:" + uid);
+    if (!bid) { await sendKB(env, chatId, "⌔ ماعندكش بوت متنصب عندنا."); return; }
+    const t = await env.PROT.get("t:" + bid, "json");
+    if (t && t.token) {
+      try {
+        await fetch(API(t.token, "deleteWebhook"), {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ drop_pending_updates: true })
+        });
+      } catch (e) {}
+    }
+    await env.PROT.delete("t:" + bid);
+    await env.PROT.delete("u:" + uid);
+    await sendKB(env, chatId, "⌔ تم حذف بوتك بنجاح ✅");
+    return;
+  }
+  if ((clean === "الجروبات" || clean === "جروباتي") && String(uid) === String(env.OWNER_ID)) {
+    const l = await env.PROT.list({ prefix: "g:" });
+    if (!l.keys.length) { await sendKB(env, chatId, "مفيش جروبات مفعلة لسه."); return; }
+    const lines = [];
+    for (const k of l.keys.slice(0, 50)) {
+      const title = await env.PROT.get(k.name);
+      lines.push("• " + esc(title || k.name.slice(2)));
+    }
+    await sendKB(env, chatId, "📋 الجروبات المفعلة:\n" + lines.join("\n"));
+    return;
+  }
+  if (clean === "احصائيات" && String(uid) === String(env.OWNER_ID)) {
+    await sendKB(env, chatId, `📊 البوتات المتنصبة على المصنع: ${await tenantCount(env)}`);
+    return;
+  }
+  await sendKB(env, chatId, "⌔ اختار من الازرار اللي تحت 👇");
+}
+
 // ---------- Webhook ----------
 async function handleUpdate(env, update, ctx) {
   try {
@@ -717,6 +863,7 @@ async function handleUpdate(env, update, ctx) {
       const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين)/.test(t);
       if (isCmd) { await handleCommand(env, msg); return; }
     } else if (msg.text && msg.chat.type === "private") {
+      if (env.IS_FACTORY) { await factoryMessage(env, msg); return; }
       await handleCommand(env, msg);
       return;
     }
@@ -755,11 +902,34 @@ export default {
     }
 
     if (url.pathname === "/") {
-      if (request.method === "GET") return new Response("protection bot is running");
+      if (request.method === "GET") return new Response("Torky protection factory is running");
       const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
       if (secret !== WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+      const fenv = {
+        BOT_TOKEN: env.BOT_TOKEN, PROT: env.PROT,
+        OWNER_ID: DEFAULT_OWNER_ID, ORIGIN: url.origin,
+        IS_FACTORY: true, BOT_TAG: ""
+      };
       const update = await request.json();
-      ctx.waitUntil(handleUpdate(env, update, ctx));
+      ctx.waitUntil(handleUpdate(fenv, update, ctx));
+      return new Response("ok");
+    }
+
+    // tenant bots installed through the factory: /t/<botId>
+    const tm = url.pathname.match(/^\/t\/(\d+)$/);
+    if (tm) {
+      if (request.method !== "POST") return new Response("not found", { status: 404 });
+      const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+      if (secret !== WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
+      const t = await env.PROT.get("t:" + tm[1], "json");
+      if (!t || !t.token) return new Response("ok"); // uninstalled bot: swallow updates
+      const tenv = {
+        BOT_TOKEN: t.token, PROT: env.PROT,
+        OWNER_ID: t.owner, ORIGIN: url.origin,
+        IS_FACTORY: false, BOT_TAG: tm[1]
+      };
+      const update = await request.json();
+      ctx.waitUntil(handleUpdate(tenv, update, ctx));
       return new Response("ok");
     }
 
@@ -776,10 +946,17 @@ export default {
       if (now - v.ts > 5 * 60 * 1000) {
         const parts = k.name.split(":"); // c:chat:user
         const chatId = parts[1], userId = Number(parts[2]);
-        await kickUser(env, chatId, userId);
-        if (v.msgId) await del(env, chatId, v.msgId);
+        // resolve the bot that owns this group (factory bot by default)
+        let benv = { BOT_TOKEN: env.BOT_TOKEN, PROT: env.PROT, OWNER_ID: DEFAULT_OWNER_ID, IS_FACTORY: true, BOT_TAG: "" };
+        if (v.b) {
+          const t = await env.PROT.get("t:" + v.b, "json");
+          if (!t || !t.token) { await env.PROT.delete(k.name); continue; }
+          benv = { BOT_TOKEN: t.token, PROT: env.PROT, OWNER_ID: t.owner, IS_FACTORY: false, BOT_TAG: v.b };
+        }
+        await kickUser(benv, chatId, userId);
+        if (v.msgId) await del(benv, chatId, v.msgId);
         await env.PROT.delete(k.name);
-        await send(env, chatId, `⏰ عضو ما أكدش التحقق في الوقت المحدد واتطرد تلقائيًا.`);
+        await send(benv, chatId, `⏰ عضو ما أكدش التحقق في الوقت المحدد واتطرد تلقائيًا.`);
       }
     }
   }
