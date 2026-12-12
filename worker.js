@@ -2359,9 +2359,9 @@ async function powerCommands(env, msg, raw) {
   if (/^(تغيير الايدي|تعيين الايدي)$/.test(raw)) { await say("⌔ ابعت: تغيير الايدي + الكارت اللي عايزه (مثال: تغيير الايدي الاسم {name} الايدي {id})"); return true; }
 
   // ---- العاب ----
-  if (/^(سؤال|لغز|كت|اسالي|اسالني|اسئله|اسألني|معاني|حزوره)$/.test(raw)) {
+  if (/^(سؤال|لغز|كت|اسالي|اسالني|اسئله|اسأله|اسألني|إسألني|إسئله|معاني|حزوره)$/.test(raw)) {
     if (!isOn(s, "games")) { await say("⌔ الالعاب متعطله في الجروب دي."); return true; }
-    if (/^(اسالني|اسئله|اسألني)$/.test(raw)) {
+    if (/^(اسالني|اسئله|اسأله|اسألني|إسألني|إسئله)$/.test(raw)) {
       await say(`⌔ ${ASKME[hashPct(String(Date.now()).slice(0, 9) + chatId) % ASKME.length]}`);
       return true;
     }
