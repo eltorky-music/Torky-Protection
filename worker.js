@@ -2103,6 +2103,25 @@ async function powerCommands(env, msg, raw) {
     } else await say(`⌔ ${link(t)} عضو عادي — ماعندوش صلاحيات.`);
     return true;
   }
+  const kshfQ = raw.match(/^كشف القيود(?:\s+(.+))?$/);
+  if (kshfQ) {
+    if (!need(2)) { await say("❌ الامر ده للادمنيه وفوق."); return true; }
+    if (kshfQ[1] || msg.reply_to_message) {
+      const t = await resolveTarget(env, msg, kshfQ[1] || "");
+      if (!t) { await say("❌ رد على رسالة العضو أو اكتب معرفه بعد الامر."); return true; }
+      const qd = await env.PROT.get(`q:${chatId}:${t.id}`);
+      const gb = await env.PROT.get("gb:" + t.id);
+      const gm = await env.PROT.get("gm:" + t.id);
+      const mst = await chatMember(env, chatId, t.id);
+      const banS = mst ? (mst.status === "kicked" ? "محظور" : "غير محظور") : "غير معروف";
+      const muteS = mst ? (mst.status === "restricted" && mst.can_send_messages === false ? "مكتوم" : "غير مكتوم") : "غير معروف";
+      await say(`▽ معلومات الكشف\n${SEP}\n▽ حظر عام من المصنع : ${gb ? "محظور عام من المصنع" : "غير محظور عام من المصنع"}\n▽ الحظر العام : ${gm ? "محظور عام" : "غير محظور عام"}\n▽ الحظر : ${banS}\n▽ الكتم : ${muteS}\n▽ التقييد : ${qd ? "مقيد" : "غير مقيد"}`);
+      return true;
+    }
+    const l = await env.PROT.list({ prefix: `q:${chatId}:` });
+    await say(l.keys.length ? "⌔ المقيدين:" + l.keys.slice(0, 30).map((k) => `\n• <a href="tg://user?id=${k.name.split(":")[2]}">${k.name.split(":")[2]}</a>`).join("") : "⌔ مفيش مقيدين.");
+    return true;
+  }
   const kshf = raw.match(/^كشف(?:\s+(.+))?$/);
   if (kshf) {
     const t = await resolveTarget(env, msg, kshf[1] || "");
