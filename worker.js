@@ -673,7 +673,8 @@ async function sarhStart(env, msg) {
   const bu = await botUsername(env);
   if (!bu) return;
   const payload = `s_${msg.from.id}_${String(chatId).replace("-", "")}`;
-  await env.PROT.put(`sri:${msg.from.id}`, JSON.stringify({ chat: chatId, ts: Date.now() }), { expirationTtl: 86400 });
+  try { await env.PROT.put(`sri:${msg.from.id}`, JSON.stringify({ chat: chatId, ts: Date.now() }), { expirationTtl: 86400 }); }
+  catch (e) { await send(env, chatId, "⌔ خدمة الصراحة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return; }
   const deep = `https://t.me/${bu}?start=${payload}`;
   await send(env, chatId,
     `💌 ${link(msg.from)} عايز يسمع رايكم بصراحه 🤫\nدوس الزرار وابعتله رساله — هو مش هيعرف انت مين\nعايز كارت زيه؟ اكتب: صارحني`,
@@ -692,11 +693,16 @@ async function sarhPrivate(env, msg) {
     const inv = await env.PROT.get(`sri:${target}`, "json");
     if (!inv || String(-Number(m[2])) !== String(inv.chat)) { await send(env, uid, "⌔ اللينك ده مش شغال — خلي صاحبك يكتب «صارحني» في الجروب الاول ويعمل كارت جديد."); return true; }
     if (await env.PROT.get("srx:" + target)) { await send(env, uid, "⌔ صاحبك موقف استقبال رسايل الصراحة دلوقتي."); return true; }
-    await env.PROT.put("sr:" + uid, JSON.stringify({ to: target }), { expirationTtl: 900 });
+    try { await env.PROT.put("sr:" + uid, JSON.stringify({ to: target }), { expirationTtl: 900 }); }
+    catch (e) { await send(env, uid, "⌔ خدمة الصراحة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await send(env, uid, "⌔ ابعت رسالتك دلوقتي (نص بس) وهوصلها من غير ما يعرف انت مين 🤫\n⌔ اكتب «الغاء» لو غيرت رايك.");
     return true;
   }
-  if (raw === "وقف صراحة") { await env.PROT.put("srx:" + uid, "1"); await env.PROT.delete(`sri:${uid}`); await send(env, uid, "⌔ اتوقف استقبال رسايل الصراحة، وكارتك القديم بطل يستقبل. رجعها في أي وقت بـ «شغل صراحة» واكتب «صارحني» تاني في الجروب."); return true; }
+  if (raw === "وقف صراحة") {
+    try { await env.PROT.put("srx:" + uid, "1"); } catch (e) { await send(env, uid, "❌ مقدرتش اوقف الاستقبال دلوقتي — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
+    await env.PROT.delete(`sri:${uid}`);
+    await send(env, uid, "⌔ اتوقف استقبال رسايل الصراحة، وكارتك القديم بطل يستقبل. رجعها في أي وقت بـ «شغل صراحة» واكتب «صارحني» تاني في الجروب."); return true;
+  }
   if (raw === "شغل صراحة") { await env.PROT.delete("srx:" + uid); await send(env, uid, "⌔ رجعت تستقبل رسايل الصراحة ✅"); return true; }
   const st = await env.PROT.get("sr:" + uid, "json");
   if (!st) return false;
