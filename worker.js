@@ -1214,9 +1214,19 @@ async function installTenant(env, uid, chatId, token) {
     await sendKB(env, chatId, "⌔ المصنع محتاج اعداد الويبهوك سيكريت الاول — جرب بعدين.", CANCEL_KB);
     return;
   }
+  let cur = null;
+  try { cur = await (await fetch(API(token, "getWebhookInfo"), { method: "POST" })).json(); } catch (e) {}
+  if (cur && cur.ok && cur.result && cur.result.url && !String(cur.result.url).startsWith(env.ORIGIN + "/t/")) {
+    await env.PROT.delete("st:" + uid);
+    await sendKB(env, chatId, "⌔ البوت ده مربوط بخدمة تانية حاليا — المصنع مش هياخد مكانها. افصل البوت من الخدمة التانية الاول وبعدين جرب تاني.", CANCEL_KB);
+    return;
+  }
   try {
     await env.PROT.put("t:" + bot.id, JSON.stringify({ token, owner: uid, username: bot.username || "", ts: Date.now() }));
+    await env.PROT.put("u:" + uid, String(bot.id));
+    await env.PROT.delete("st:" + uid);
   } catch (e) {
+    try { await env.PROT.delete("t:" + bot.id); await env.PROT.delete("u:" + uid); } catch (e2) {}
     await sendKB(env, chatId, "⌔ تنصيب البوتات مش متاح مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية. بوتك زي ما هو، مفيش اي تغيير اتعمل فيه.", CANCEL_KB);
     return;
   }
@@ -1230,17 +1240,8 @@ async function installTenant(env, uid, chatId, token) {
     )).json();
   } catch (e) {}
   if (!wh || !wh.ok) {
-    try { await env.PROT.delete("t:" + bot.id); } catch (e) {}
-    await sendKB(env, chatId, "⌔ حصل خطأ أثناء التنصيب — جرب تاني كمان شوية.", CANCEL_KB);
-    return;
-  }
-  try {
-    await env.PROT.put("u:" + uid, String(bot.id));
-    await env.PROT.delete("st:" + uid);
-  } catch (e) {
-    try { await env.PROT.delete("t:" + bot.id); } catch (e) {}
-    try { await fetch(API(token, "deleteWebhook"), { method: "POST" }); } catch (e) {}
-    await sendKB(env, chatId, "⌔ التنصيب ما تمش — التخزين الداخلي واقف مؤقتا. بوتك رجع زي ما كان بالظبط، جرب تاني بعد شوية.", CANCEL_KB);
+    try { await env.PROT.delete("t:" + bot.id); await env.PROT.delete("u:" + uid); } catch (e) {}
+    await sendKB(env, chatId, "⌔ حصل خطأ أثناء التنصيب — بوتك زي ما هو، مفيش اي تغيير اتعمل فيه. جرب تاني كمان شوية.", CANCEL_KB);
     return;
   }
   await sendKB(env, chatId,
