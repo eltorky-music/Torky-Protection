@@ -1866,6 +1866,14 @@ async function rpFlow(env, msg) {
   const key = `rpf:${chatId}:${uid}`;
   const st = await env.PROT.get(key, "json");
   if (!st || !st.step) return false;
+  if (st.step === "delname") {
+    const t = msg.text ? msg.text.trim() : "";
+    if (!t) { await send(env, chatId, "❌ ابعت اسم الرد نص.", { reply_markup: RP_CANCEL_KB }); return true; }
+    await env.PROT.delete(`rp:${chatId}:${t}`);
+    await env.PROT.delete(key);
+    await send(env, chatId, "⌔ تم مسح الرد ✅");
+    return true;
+  }
   if (st.step === "name") {
     const t = msg.text ? msg.text.trim() : "";
     if (!t) { await send(env, chatId, "❌ ابعت اسم الرد نص.", { reply_markup: RP_CANCEL_KB }); return true; }
@@ -2474,9 +2482,14 @@ async function powerCommands(env, msg, raw) {
     await say(`⌔ تم اضافه الرد «${esc(addRp[1].trim())}» ✅`);
     return true;
   }
-  const delRp = raw.match(/^مسح رد (.+)$/);
+  const delRp = raw.match(/^مسح رد(?: (.+))?$/);
   if (delRp) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
+    if (!delRp[1]) {
+      await env.PROT.put(`rpf:${chatId}:${from.id}`, JSON.stringify({ step: "delname" }), { expirationTtl: 300 });
+      await say("▽ ارسل الان اسم الرد لحذفه من الردود", { reply_markup: RP_CANCEL_KB });
+      return true;
+    }
     await env.PROT.delete(`rp:${chatId}:${delRp[1].trim()}`);
     await say("⌔ تم مسح الرد ✅");
     return true;
