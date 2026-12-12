@@ -201,8 +201,10 @@ async function unbanUser(env, chatId, userId) {
 }
 async function kickUser(env, chatId, userId) {
   await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 });
-  await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
+  const r = await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
+  if (!r || !r.ok) { await env.PROT.delete(`kl:${chatId}:${userId}`); return false; }
   await tg(env, "unbanChatMember", { chat_id: chatId, user_id: userId, only_if_banned: true });
+  return true;
 }
 
 // ---------- Target resolution ----------
@@ -937,9 +939,11 @@ async function handleCommand(env, msg, expandedRaw) {
       await unbanUser(env, chatId, target.id);
       await send(env, chatId, `✅ اتفك حظر ${link(target)}.`);
     } else if (cmd === "طرد") {
-      await kickUser(env, chatId, target.id);
+      const kicked = await kickUser(env, chatId, target.id);
+      if (!kicked) { await send(env, chatId, "❌ مقدرتش اطرد العضو ده — اتأكد ان البوت معاه صلاحية الحظر."); return; }
       const kc = (Number(await env.PROT.get(`kc:${chatId}:${from.id}`)) || 0) + 1;
       await env.PROT.put(`kc:${chatId}:${from.id}`, String(kc));
+      await send(env, chatId, `▽ المستخدم ← ${link(target)}\n▽ تم طرده من الجروب`, { reply_to_message_id: msg.message_id });
       let creator = null;
       try {
         const adm = await tg(env, "getChatAdministrators", { chat_id: chatId });
@@ -948,7 +952,7 @@ async function handleCommand(env, msg, expandedRaw) {
       if (creator) {
         const ow = creator.user;
         const ownerRef = ow.username ? "@" + ow.username : link(ow);
-        await send(env, chatId, `▽ تاك للمالكين\n--- --- --- --- --- --- --- ---\n1 - ${ownerRef}\n▽ نداء للمالك { > <a href="tg://user?id=${ow.id}">Click</a> < }\n▽ المشرف { ${link(from)} }\n▽ قام بطرد عضو من الجروب\n▽ عدد الطرد الحالي {${kc}}`);
+        await send(env, chatId, `▽ تاك للمالكين\n--- --- --- --- --- --- --- ---\n1 - ${ownerRef}\n▽ نداء للمالك { > <a href="tg://user?id=${ow.id}">Click</a> < }\n▽ المشرف { ${link(from)} }\n▽ قام بطرد عضو من الجروب\n▽ عدد الطرد الحالي {${kc}}`, { reply_to_message_id: msg.message_id });
       } else {
         await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}`);
       }
