@@ -2427,11 +2427,12 @@ async function powerCommands(env, msg, raw) {
   }
 
   // ---- تاك / الجروب / الرابط ----
-  if (/^(تاك|تاك للكل|الجروب)( .*)?$/.test(raw)) {
+  const tagM = raw.match(/^(?:تاك للكل|تاج للكل|تاك|تاج|الجروب)(?: (.*))?$/);
+  if (tagM) {
     if (!need(2)) { await say("❌ الامر ده للادمنيه وفوق."); return true; }
-    if (raw.startsWith("تاك للكل") && !isOn(s, "tagall")) { await say("⌔ تاك عام متعطل في الجروب دي."); return true; }
+    if (/للكل/.test(raw.slice(0, 12)) && !isOn(s, "tagall")) { await say("⌔ تاك عام متعطل في الجروب دي."); return true; }
     const act = (await env.PROT.get(`act:${chatId}`, "json")) || [];
-    const text = args2(raw) || "انتبهوا!";
+    const text = (tagM[1] || "").trim() || "انتبهوا!";
     const tags = act.slice(0, 12).map((id) => `<a href="tg://user?id=${id}">.</a>`).join(" ");
     await say(`📣 ${esc(text)}\n${tags}`);
     return true;
