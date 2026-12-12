@@ -777,9 +777,7 @@ async function handleCommand(env, msg) {
   }
   if (/^(السورس|سورس)$/.test(raw)) {
     const bu = await botUsername(env);
-    const txt = `▽ عايز بوت حماية زي ده؟ 🤖\n▽ دوس الزر تحت وابدأ البوت في الخاص ونصب بوتك مجانًا على سورس Maldini`;
-    if (bu) await send(env, chatId, txt, { reply_markup: { inline_keyboard: [[{ text: "⌔ نصب بوتك مجانًا 🤖", url: "https://t.me/" + bu }]] } });
-    else await send(env, chatId, txt);
+    await send(env, chatId, "@" + (bu || "Maldini096bot"));
     return;
   }
   if (/^(المطور|مطور)$/.test(raw)) {
