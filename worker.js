@@ -1130,6 +1130,10 @@ async function factoryMessage(env, msg) {
     await sendKB(env, chatId, "⌔ اختار من الازرار اللي تحت 👇");
     return;
   }
+  if (clean === "المطور" || clean === "مطور") {
+    await sendKB(env, chatId, `▽ المطور: <a href="https://t.me/Eltorky_1_7">@Eltorky_1_7</a>`);
+    return;
+  }
   if (clean === "صنع بوت") {
     const existing = await env.PROT.get("u:" + uid);
     if (existing) {
