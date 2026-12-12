@@ -197,7 +197,7 @@ async function unmuteUser(env, chatId, userId) {
 async function banUser(env, chatId, userId) {
   await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 });
   const r = await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
-  if (!r || !r.ok) return false;
+  if (!r || !r.ok) { await env.PROT.delete(`kl:${chatId}:${userId}`); return false; }
   await env.PROT.put(`b:${chatId}:${userId}`, "1");
   return true;
 }
@@ -919,13 +919,15 @@ async function handleCommand(env, msg, expandedRaw) {
 
   // mute all
   if (/^(الصمت|وضع الصمت|تفعيل الصمت)$/.test(raw)) {
-    await tg(env, "setChatPermissions", { chat_id: chatId, permissions: MUTE_PERMS, use_independent_chat_permissions: true });
+    const r = await tg(env, "setChatPermissions", { chat_id: chatId, permissions: MUTE_PERMS, use_independent_chat_permissions: true });
+    if (!r || !r.ok) { await send(env, chatId, "❌ تليجرام رفض تفعيل الصمت — اتأكد من صلاحيات البوت."); return; }
     const s = await getSettings(env, chatId); s.muteAll = true; await saveSettings(env, chatId, s);
     await send(env, chatId, "🤫 وضع الصمت اتفعل — محدش يقدر يكتب غير المشرفين.");
     return;
   }
   if (/^(فك الصمت|الغاء الصمت|إلغاء الصمت)$/.test(raw)) {
-    await tg(env, "setChatPermissions", { chat_id: chatId, permissions: UNMUTE_PERMS, use_independent_chat_permissions: true });
+    const r = await tg(env, "setChatPermissions", { chat_id: chatId, permissions: UNMUTE_PERMS, use_independent_chat_permissions: true });
+    if (!r || !r.ok) { await send(env, chatId, "❌ تليجرام رفض فك الصمت — اتأكد من صلاحيات البوت."); return; }
     const s = await getSettings(env, chatId); s.muteAll = false; await saveSettings(env, chatId, s);
     await send(env, chatId, "🔊 وضع الصمت اتقفل — الكل يقدر يتكلم تاني.");
     return;
@@ -939,6 +941,7 @@ async function handleCommand(env, msg, expandedRaw) {
     if (!target) { await send(env, chatId, "❌ رد على رسالة العضو أو اكتب معرفه/ايديه بعد الأمر."); return; }
     if (String(target.id) === String(env.OWNER_ID)) { await send(env, chatId, "❌ مينفعش تنفذ الأمر ده على مالك البوت."); return; }
     if (await isAdmin(env, chatId, target.id)) { await send(env, chatId, "❌ مينفعش تنفذ الأمر ده على مشرف."); return; }
+    if (["حظر", "طرد", "كتم", "تحذير"].includes(cmd) && (await rankProtected(env, chatId, from.id, target.id))) { await send(env, chatId, "❌ مينفعش تنفذ الامر ده على حد في نفس رتبتك او اعلى."); return; }
 
     if (cmd === "حظر") {
       const okB = await banUser(env, chatId, target.id);
@@ -981,11 +984,11 @@ async function handleCommand(env, msg, expandedRaw) {
       if (w >= s.warnLimit) {
         await env.PROT.delete(key);
         if (s.punishment === "ban") {
-          await banUser(env, chatId, target.id);
-          await send(env, chatId, `⛔ ${link(target)} وصل ${s.warnLimit} تحذيرات واتحظر.`);
+          const okP = await banUser(env, chatId, target.id);
+          await send(env, chatId, okP ? `⛔ ${link(target)} وصل ${s.warnLimit} تحذيرات واتحظر.` : `⚠️ ${link(target)} وصل ${s.warnLimit} تحذيرات — بس تليجرام رفض الحظر، راجع صلاحيات البوت.`);
         } else {
-          await muteUser(env, chatId, target.id);
-          await send(env, chatId, `⛔ ${link(target)} وصل ${s.warnLimit} تحذيرات واتكتم.`);
+          const okP = await muteUser(env, chatId, target.id);
+          await send(env, chatId, okP ? `⛔ ${link(target)} وصل ${s.warnLimit} تحذيرات واتكتم.` : `⚠️ ${link(target)} وصل ${s.warnLimit} تحذيرات — بس تليجرام رفض الكتم، راجع صلاحيات البوت.`);
         }
       } else {
         await env.PROT.put(key, String(w));
@@ -1907,6 +1910,15 @@ async function rpFlow(env, msg) {
   return true;
 }
 
+function rankGuardCommands(raw) { return raw === "حظر عام" || raw === "كتم عام"; }
+
+async function rankProtected(env, chatId, actorId, targetId) {
+  const tl = await levelOf(env, chatId, targetId);
+  if (tl <= 0) return false;
+  const al = await levelOf(env, chatId, actorId);
+  return tl >= al;
+}
+
 async function bulkClear(env, chatId, pend) {
   let lifted = 0, kept = 0, failed = 0;
   for (const id of pend.ids) {
@@ -2343,6 +2355,7 @@ async function powerCommands(env, msg, raw) {
     const t = await resolveTarget(env, msg, "");
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     if (raw === "تقييد") {
+      if (await rankProtected(env, chatId, from.id, t.id)) { await say("❌ مينفعش تنفذ الامر ده على حد في نفس رتبتك او اعلى."); return true; }
       await muteUser(env, chatId, t.id);
       await env.PROT.put(`q:${chatId}:${t.id}`, "1");
       await say(`⌔ العضو › ${link(t)}\n⌔ تم تقييده ✅`);
@@ -2720,19 +2733,26 @@ async function powerCommands(env, msg, raw) {
     if (lvl < 7) { await say("❌ الامر ده للمطورين."); return true; }
     const t = await resolveTarget(env, msg, "");
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
+    if (rankGuardCommands(raw) && (await rankProtected(env, chatId, from.id, t.id))) { await say("❌ مينفعش تنفذ الامر ده على حد في نفس رتبتك او اعلى."); return true; }
     const key = (raw.includes("حظر") ? "gb:" : "gm:") + t.id;
     if (raw === "الغاء كتم عام") {
-      await env.PROT.delete(key);
       let note;
-      if (await env.PROT.get(`m:${chatId}:${t.id}`) || await env.PROT.get(`q:${chatId}:${t.id}`)) note = "\n▽ لسه عليه كتم/تقييد محلي في الجروب ده";
-      else { const ok = await unmuteUser(env, chatId, t.id); note = ok ? "\n▽ واتفك كتمه في الجروب ده ✅" : "\n❌ تليجرام رفض فك الكتم في الجروب ده — جرب «فك الكتم» بالرد"; }
-      await say(`⌔ تم ${raw} لـ ${link(t)} ✅${note}`);
+      if (await env.PROT.get(`m:${chatId}:${t.id}`) || await env.PROT.get(`q:${chatId}:${t.id}`)) { await env.PROT.delete(key); note = "\n▽ اتشال من الكتم العام — ولسه عليه كتم/تقييد محلي في الجروب ده"; }
+      else {
+        const ok = await unmuteUser(env, chatId, t.id);
+        if (ok) { await env.PROT.delete(key); note = "\n▽ واتفك كتمه في الجروب ده ✅"; }
+        else note = "\n❌ تليجرام رفض فك الكتم في الجروب ده — الكتم العام لسه متسجل، جرب تاني او «فك الكتم» بالرد";
+      }
+      await say(`⌔ ${raw} لـ ${link(t)}${note}`);
     } else if (raw === "الغاء حظر عام") {
-      await env.PROT.delete(key);
       let note;
-      if (await env.PROT.get(`b:${chatId}:${t.id}`)) note = "\n▽ لسه عليه حظر محلي في الجروب ده";
-      else { const ok = await unbanUser(env, chatId, t.id); note = ok ? "\n▽ واتفك حظره في الجروب ده ✅" : "\n❌ تليجرام رفض فك الحظر في الجروب ده — جرب «فك الحظر» بالرد"; }
-      await say(`⌔ تم ${raw} لـ ${link(t)} ✅${note}`);
+      if (await env.PROT.get(`b:${chatId}:${t.id}`)) { await env.PROT.delete(key); note = "\n▽ اتشال من الحظر العام — ولسه عليه حظر محلي في الجروب ده"; }
+      else {
+        const ok = await unbanUser(env, chatId, t.id);
+        if (ok) { await env.PROT.delete(key); note = "\n▽ واتفك حظره في الجروب ده ✅"; }
+        else note = "\n❌ تليجرام رفض فك الحظر في الجروب ده — الحظر العام لسه متسجل، جرب تاني او «فك الحظر» بالرد";
+      }
+      await say(`⌔ ${raw} لـ ${link(t)}${note}`);
     } else {
       await env.PROT.put(key, "1");
       const ok = raw === "حظر عام" ? await banUser(env, chatId, t.id) : await muteUser(env, chatId, t.id);
