@@ -1435,7 +1435,8 @@ async function powerCommands(env, msg, raw) {
   // ---- معلومات العضو ----
   if (/^(ايدي|الايدي|ا)( بالرد)?$/.test(raw)) {
     if (!isOn(s, "id")) { await say("⌔ الايدي متعطل في الجروب دي."); return true; }
-    const t = raw.includes("بالرد") ? await resolveTarget(env, msg, "") : from;
+    const isReply = !!msg.reply_to_message;
+    const t = (raw.includes("بالرد") || isReply) ? await resolveTarget(env, msg, "") : from;
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     const label = await rankLabel(env, chatId, t.id);
     const warns = Number(await env.PROT.get(`w:${chatId}:${t.id}`)) || 0;
@@ -1445,9 +1446,11 @@ async function powerCommands(env, msg, raw) {
     const tpl = await env.PROT.get(`idtpl:${chatId}`);
     const title = await env.PROT.get(`title:${chatId}:${t.id}`) || "عضو بالجروب";
     const inter = pts < 5 ? `انت مش بتتفاعل لي ${pts}` : String(pts);
+    const other = String(t.id) !== String(from.id);
+    const interOther = pts < 5 ? "انت مش بتتفاعل لي" : String(pts);
     const card = tpl
       ? tpl.replace(/\{name\}/g, esc(nameOf(t))).replace(/\{user\}/g, "@" + (t.username || t.id)).replace(/\{id\}/g, String(t.id)).replace(/\{rank\}/g, label).replace(/\{points\}/g, String(pts)).replace(/\{msgs\}/g, String(pts)).replace(/\{bio\}/g, bio ? esc(bio) : "مفيش").replace(/\{warns\}/g, String(warns))
-      : `⌁ ⫷ WELCOME TO GROUP ⫸ ⌁\n༄ NAME ⌁ ${link(t)}\n@ USERNAME ⌁ @${t.username || "مفيش"}\n✪ STATS ⌁ ${label}\n🜲 TITLE ⌁ ${title}\n✿ INTERACTION ⌁ ${inter}`;
+      : other ? `▽ ايديه: ${t.id}\n▽ معرفه: @${t.username || "مفيش"}\n▽ رتبته: ${label}\n▽ رسائله: ${pts}\n▽ تعديلاته: 0\n▽ تفاعله: ${interOther}` : `⌁ ⫷ WELCOME TO GROUP ⫸ ⌁\n༄ NAME ⌁ ${link(t)}\n@ USERNAME ⌁ @${t.username || "مفيش"}\n✪ STATS ⌁ ${label}\n🜲 TITLE ⌁ ${title}\n✿ INTERACTION ⌁ ${inter}`;
     if (isOn(s, "idphoto")) {
       const p = await tg(env, "getUserProfilePhotos", { user_id: t.id, limit: 1 });
       if (p && p.ok && p.result.total_count > 0) {
