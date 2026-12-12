@@ -410,7 +410,7 @@ async function handleCallback(env, cq) {
     }
     return;
   }
-  if (data.startsWith("p:") || data.startsWith("tg:") || data.startsWith("lk:")) {
+  if (data.startsWith("p:") || data.startsWith("tg:") || data.startsWith("lk:") || data.startsWith("rpf:")) {
     if (await powerCallback(env, cq)) return;
   }
   if (data.startsWith("cap:")) {
@@ -1806,6 +1806,78 @@ const ORDER_TEXT = `▽ تم ترتيب الاوامر بالشكل التالي
 ▽ لغز - ل .
 ▽ معاني - مع .
 ▽ حزوره - ح .`;
+// ---------- الردود: الاضافة الموجهة ----------
+const RP_CANCEL_KB = { inline_keyboard: [[{ text: "الغاء الامر", callback_data: "rpf:cancel" }]] };
+const RP_ASK_NAME = "▽ ارسل الان اسم الرد لاضافته في الردود";
+const RP_ASK_CONTENT = "↯ ارسل لي الرد سواء كان ( ملف ▽ ملصق ▽ متحركه ▽ صوره ▽ فيديو ▽ بصمه الفيديو ▽ بصمه ▽ صوت ▽ رساله )\n↯ يمكنك اضافة الى النص ▽\n--- --- --- --- --- --- --- ---\n#username ➪ معرف المستخدم\n#msgs ➪ عدد الرسائل\n#name ➪ اسم المستخدم\n#id ➪ ايدي المستخدم\n#stast ➪ رتبة المستخدم\n#edit ➪ عدد التعديلات";
+
+function rpEntryFrom(msg) {
+  if (msg.text) return msg.text;
+  const cap = msg.caption || "";
+  const pack = (t, f, c) => JSON.stringify({ t, f, c });
+  if (msg.photo && msg.photo.length) return pack("photo", msg.photo[msg.photo.length - 1].file_id, cap);
+  if (msg.sticker) return pack("sticker", msg.sticker.file_id, "");
+  if (msg.animation) return pack("animation", msg.animation.file_id, cap);
+  if (msg.video) return pack("video", msg.video.file_id, cap);
+  if (msg.video_note) return pack("videonote", msg.video_note.file_id, "");
+  if (msg.voice) return pack("voice", msg.voice.file_id, cap);
+  if (msg.audio) return pack("audio", msg.audio.file_id, cap);
+  if (msg.document) return pack("document", msg.document.file_id, cap);
+  return null;
+}
+
+async function rpSub(env, chatId, from, txt) {
+  if (!txt || txt.indexOf("#") === -1) return txt || "";
+  const mc = Number(await env.PROT.get(`mc:${chatId}:${from.id}`)) || 0;
+  const ec = Number(await env.PROT.get(`ec:${chatId}:${from.id}`)) || 0;
+  const rl = await rankLabel(env, chatId, from.id);
+  return txt
+    .replaceAll("#username", from.username ? "@" + from.username : nameOf(from))
+    .replaceAll("#name", nameOf(from))
+    .replaceAll("#id", String(from.id))
+    .replaceAll("#msgs", String(mc))
+    .replaceAll("#stast", rl)
+    .replaceAll("#edit", String(ec));
+}
+
+async function sendRp(env, msg, v) {
+  const chatId = msg.chat.id;
+  const from = msg.from;
+  let e = null;
+  if (v.charCodeAt(0) === 123) { try { e = JSON.parse(v); } catch (_) { e = null; } }
+  if (!e || !e.f) { await send(env, chatId, esc(await rpSub(env, chatId, from, e && e.c ? e.c : v))); return; }
+  const meths = { photo: ["sendPhoto", "photo"], sticker: ["sendSticker", "sticker"], animation: ["sendAnimation", "animation"], video: ["sendVideo", "video"], videonote: ["sendVideoNote", "video_note"], voice: ["sendVoice", "voice"], audio: ["sendAudio", "audio"], document: ["sendDocument", "document"] };
+  const mm = meths[e.t];
+  if (!mm) { await send(env, chatId, esc(await rpSub(env, chatId, from, e.c || ""))); return; }
+  const body = { chat_id: chatId };
+  body[mm[1]] = e.f;
+  if (e.c && e.t !== "sticker" && e.t !== "videonote") { body.caption = esc(await rpSub(env, chatId, from, e.c)); body.parse_mode = "HTML"; }
+  await tg(env, mm[0], body);
+}
+
+async function rpFlow(env, msg) {
+  const chatId = msg.chat.id;
+  const uid = msg.from.id;
+  const key = `rpf:${chatId}:${uid}`;
+  const st = await env.PROT.get(key, "json");
+  if (!st || !st.step) return false;
+  if (st.step === "name") {
+    const t = msg.text ? msg.text.trim() : "";
+    if (!t) { await send(env, chatId, "❌ ابعت اسم الرد نص.", { reply_markup: RP_CANCEL_KB }); return true; }
+    if (BUILTIN_WORDS.has(t)) { await send(env, chatId, "❌ الكلمة دي امر موجود في البوت — اختار كلمة تانية.", { reply_markup: RP_CANCEL_KB }); return true; }
+    if (await env.PROT.get(`rp:${chatId}:${t}`)) { await send(env, chatId, "❌ الرد ده متسجل قبل كده — اختار اسم تاني.", { reply_markup: RP_CANCEL_KB }); return true; }
+    await env.PROT.put(key, JSON.stringify({ step: "reply", name: t }), { expirationTtl: 300 });
+    await send(env, chatId, RP_ASK_CONTENT, { reply_markup: RP_CANCEL_KB });
+    return true;
+  }
+  const entry = rpEntryFrom(msg);
+  if (!entry) { await send(env, chatId, "❌ النوع ده مش مدعوم للردود — ابعت نص او ميديا من اللي في القايمة.", { reply_markup: RP_CANCEL_KB }); return true; }
+  await env.PROT.put(`rp:${chatId}:${st.name}`, entry);
+  await env.PROT.delete(key);
+  await send(env, chatId, `⌔ تم اضافه الرد «${esc(st.name)}» ✅`);
+  return true;
+}
+
 async function powerCommands(env, msg, raw) {
   const chatId = msg.chat.id;
   const from = msg.from;
@@ -2381,9 +2453,14 @@ async function powerCommands(env, msg, raw) {
   }
 
   // ---- الردود (الجروب) ----
-  const addRp = raw.match(/^اضف رد (.+)$/);
+  const addRp = raw.match(/^اضف رد(?: (.+))?$/);
   if (addRp) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
+    if (!addRp[1]) {
+      await env.PROT.put(`rpf:${chatId}:${from.id}`, JSON.stringify({ step: "name" }), { expirationTtl: 300 });
+      await say(RP_ASK_NAME, { reply_markup: RP_CANCEL_KB });
+      return true;
+    }
     const rpText = msg.reply_to_message && msg.reply_to_message.text ? msg.reply_to_message.text : null;
     if (!rpText) { await say("❌ رد على الرساله اللي هتبقى الرد."); return true; }
     if (BUILTIN_WORDS.has(addRp[1].trim())) { await say("❌ الكلمة دي امر موجود في البوت — اختار كلمة تانية."); return true; }
@@ -2658,7 +2735,7 @@ async function powerCommands(env, msg, raw) {
   if (custom) { await say(esc(custom)); return true; }
   if (isOn(s, "replies")) {
     const rpv = await env.PROT.get(`rp:${chatId}:${raw}`);
-    if (rpv) { await say(esc(rpv)); return true; }
+    if (rpv) { await sendRp(env, msg, rpv); return true; }
   }
   if (isOn(s, "greplies")) {
     const gr = await env.PROT.get(`gr:${raw}`);
@@ -2676,6 +2753,15 @@ async function powerCallback(env, cq) {
   const answer = (t) => tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: t });
 
   if (data === "p:hide") { await del(env, chatId, mid); return true; }
+  if (data === "rpf:cancel") {
+    const key = `rpf:${chatId}:${cq.from.id}`;
+    const st = await env.PROT.get(key, "json");
+    if (!st) { await answer("مفيش عملية اضافة رد شغالة ليك"); return true; }
+    await env.PROT.delete(key);
+    await edit("⌔ تم الغاء الامر ✅");
+    await answer("تم الالغاء");
+    return true;
+  }
   if (data === "p:main") { await edit(MAIN_MENU, mainKb()); return true; }
   if (data === "p:tg") { await edit("▽ اوامر التفعيل والتعطيل", toggleKb()); return true; }
   if (data === "p:lk") { await edit("▽ اوامر القفل والفتح", locksKb()); return true; }
@@ -2714,6 +2800,14 @@ async function handleUpdate(env, update, ctx) {
     if (msg.chat.type !== "private" && msg.from && msg.from.username) { await env.PROT.put("u:" + msg.from.username.toLowerCase(), String(msg.from.id), { expirationTtl: 2592000 }); }
     if (msg.chat.type !== "private" && msg.from) {
       if (!(await forceSubOk(env, msg))) { await forceSubPrompt(env, msg); return; }
+    }
+    if (update.edited_message && msg.chat.type !== "private" && msg.from) {
+      const ecKey = `ec:${msg.chat.id}:${msg.from.id}`;
+      const ecv = Number(await env.PROT.get(ecKey)) || 0;
+      await env.PROT.put(ecKey, String(ecv + 1));
+    }
+    if (msg.chat.type !== "private" && msg.from) {
+      if (await rpFlow(env, msg)) return;
     }
     if (msg.text && msg.chat.type !== "private") {
       let t = aliasExpand(normalize(msg.text));
