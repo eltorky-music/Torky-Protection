@@ -775,7 +775,14 @@ async function handleCommand(env, msg) {
     await send(env, chatId, HELP_TEXT);
     return;
   }
-  if (/^(السورس|سورس|المطور|مطور)$/.test(raw)) {
+  if (/^(السورس|سورس)$/.test(raw)) {
+    const bu = await botUsername(env);
+    const txt = `▽ عايز بوت حماية زي ده؟ 🤖\n▽ دوس الزر تحت وابدأ البوت في الخاص ونصب بوتك مجانًا على سورس Maldini`;
+    if (bu) await send(env, chatId, txt, { reply_markup: { inline_keyboard: [[{ text: "⌔ نصب بوتك مجانًا 🤖", url: "https://t.me/" + bu }]] } });
+    else await send(env, chatId, txt);
+    return;
+  }
+  if (/^(المطور|مطور)$/.test(raw)) {
     await send(env, chatId, `🛡 <b>${SOURCE_NAME}</b>\nحماية كاملة بالأوامر المصرية — متنصبة من مصنع سورس التركي.\n${DEV_LINE}`);
     return;
   }
