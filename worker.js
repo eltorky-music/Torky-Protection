@@ -1728,6 +1728,24 @@ async function powerCommands(env, msg, raw) {
     return true;
   }
 
+  // ---- رفع القيود عن عضو (بالرد او بالمعرف) ----
+  const rfq = raw.match(/^رفع القيود(?:\s+(.+))?$/);
+  if (rfq && (rfq[1] || msg.reply_to_message)) {
+    if (!need(2)) { await say("❌ الامر ده للادمنيه وفوق."); return true; }
+    const t = await resolveTarget(env, msg, rfq[1] || "");
+    if (!t) { await say("❌ رد على رسالة العضو أو اكتب معرفه بعد الامر."); return true; }
+    await unbanUser(env, chatId, t.id);
+    await unmuteUser(env, chatId, t.id);
+    await env.PROT.delete(`b:${chatId}:${t.id}`);
+    await env.PROT.delete(`m:${chatId}:${t.id}`);
+    await env.PROT.delete(`q:${chatId}:${t.id}`);
+    await env.PROT.delete(`w:${chatId}:${t.id}`);
+    await env.PROT.delete("gb:" + t.id);
+    await env.PROT.delete("gm:" + t.id);
+    await say(`⌔ العضو › ${link(t)}\n⌔ تم رفع كل القيود عنه ✅\n▽ حظر - كتم - تقييد - حظر عام - كتم عام - تحذيرات`);
+    return true;
+  }
+
   // ---- تقييد/كشف القيود ----
   if (/^(تقييد|الغاء تقييد)$/.test(raw)) {
     if (!need(2)) { await say("❌ الامر ده للادمنيه وفوق."); return true; }
