@@ -1903,7 +1903,8 @@ async function rpFlow(env, msg) {
   const chatId = msg.chat.id;
   const uid = msg.from.id;
   const key = `rpf:${chatId}:${uid}`;
-  const st = await env.PROT.get(key, "json");
+  let st = null;
+  try { st = await env.PROT.get(key, "json"); } catch (e) { return false; }
   if (!st || !st.step) return false;
   if (st.step === "delname") {
     const t = msg.text ? msg.text.trim() : "";
@@ -2960,14 +2961,16 @@ async function handleUpdate(env, update, ctx) {
     phase = "message";
     if (msg.new_chat_members) { phase = "join"; await handleNewMembers(env, msg); return; }
     if (msg.left_chat_member) { phase = "leave"; await handleLeftMember(env, msg); return; }
-    if (msg.chat.type !== "private" && msg.from && msg.from.username) { await env.PROT.put("u:" + msg.from.username.toLowerCase(), String(msg.from.id), { expirationTtl: 2592000 }); }
+    if (msg.chat.type !== "private" && msg.from && msg.from.username) { try { await env.PROT.put("u:" + msg.from.username.toLowerCase(), String(msg.from.id), { expirationTtl: 2592000 }); } catch (e) {} }
     if (msg.chat.type !== "private" && msg.from) {
       if (!(await forceSubOk(env, msg))) { await forceSubPrompt(env, msg); return; }
     }
     if (update.edited_message && msg.chat.type !== "private" && msg.from) {
-      const ecKey = `ec:${msg.chat.id}:${msg.from.id}`;
-      const ecv = Number(await env.PROT.get(ecKey)) || 0;
-      await env.PROT.put(ecKey, String(ecv + 1));
+      try {
+        const ecKey = `ec:${msg.chat.id}:${msg.from.id}`;
+        const ecv = Number(await env.PROT.get(ecKey)) || 0;
+        await env.PROT.put(ecKey, String(ecv + 1));
+      } catch (e) {}
     }
     if (msg.chat.type !== "private" && msg.from) {
       if (await rpFlow(env, msg)) return;
