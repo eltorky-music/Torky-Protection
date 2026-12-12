@@ -187,12 +187,12 @@ const UNMUTE_PERMS = {
 };
 
 async function muteUser(env, chatId, userId, mark) {
+  try { await env.PROT.put(`m:${chatId}:${userId}`, mark || "1"); } catch (e) { return "blocked"; }
   const r = await tg(env, "restrictChatMember", {
     chat_id: chatId, user_id: userId,
     permissions: MUTE_PERMS, use_independent_chat_permissions: true
   });
-  if (!r || !r.ok) return false;
-  try { await env.PROT.put(`m:${chatId}:${userId}`, mark || "1"); } catch (e) { return "partial"; }
+  if (!r || !r.ok) { try { await env.PROT.delete(`m:${chatId}:${userId}`); } catch (e) {} return false; }
   return true;
 }
 async function unmuteUser(env, chatId, userId) {
@@ -207,10 +207,10 @@ async function unmuteUser(env, chatId, userId) {
   return true;
 }
 async function banUser(env, chatId, userId, mark) {
+  try { await env.PROT.put(`b:${chatId}:${userId}`, mark || "1"); } catch (e) { return "blocked"; }
   try { await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 }); } catch (e) {}
   const r = await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
-  if (!r || !r.ok) { try { await env.PROT.delete(`kl:${chatId}:${userId}`); } catch (e) {} return false; }
-  try { await env.PROT.put(`b:${chatId}:${userId}`, mark || "1"); } catch (e) { return "partial"; }
+  if (!r || !r.ok) { try { await env.PROT.delete(`b:${chatId}:${userId}`); await env.PROT.delete(`kl:${chatId}:${userId}`); } catch (e) {} return false; }
   return true;
 }
 async function unbanUser(env, chatId, userId) {
@@ -960,8 +960,9 @@ async function handleCommand(env, msg, expandedRaw) {
 
     if (cmd === "حظر") {
       const okB = await banUser(env, chatId, target.id);
+      if (okB === "blocked") { await send(env, chatId, "❌ التسجيل الداخلي مش متاح دلوقتي — الامر مش اتنفذ عشان ميبقاش فيه قيد غير متتبع. جرب تاني بعد ما الخدمة ترجع."); return; }
       if (!okB) { await send(env, chatId, "❌ مقدرتش احظر العضو ده — اتأكد من صلاحيات البوت."); return; }
-      await send(env, chatId, `🚫 تم حظر ${link(target)} من الجروب.${okB === "partial" ? "\n⌔ تنبيه: اتنفذ في تليجرام لكن التسجيل الداخلي فشل مؤقتا - الحالة مش محفوظة عندي." : ""}`);
+      await send(env, chatId, `🚫 تم حظر ${link(target)} من الجروب.`);
     } else if (cmd === "فك الحظر") {
       const okU = await unbanUser(env, chatId, target.id);
       if (!okU) { await send(env, chatId, "❌ مقدرتش افك الحظر — اتأكد من صلاحيات البوت."); return; }
@@ -986,8 +987,9 @@ async function handleCommand(env, msg, expandedRaw) {
       }
     } else if (cmd === "كتم") {
       const okM = await muteUser(env, chatId, target.id);
+      if (okM === "blocked") { await send(env, chatId, "❌ التسجيل الداخلي مش متاح دلوقتي — الامر مش اتنفذ عشان ميبقاش فيه قيد غير متتبع. جرب تاني بعد ما الخدمة ترجع."); return; }
       if (!okM) { await send(env, chatId, "❌ مقدرتش اكتم العضو ده — اتأكد من صلاحيات البوت."); return; }
-      await send(env, chatId, `🤐 تم كتم ${link(target)}.${okM === "partial" ? "\n⌔ تنبيه: اتنفذ في تليجرام لكن التسجيل الداخلي فشل مؤقتا - الحالة مش محفوظة عندي." : ""}`);
+      await send(env, chatId, `🤐 تم كتم ${link(target)}.`);
     } else if (cmd === "فك الكتم") {
       if (await env.PROT.get("gm:" + target.id)) { await send(env, chatId, "❌ العضو ده عليه كتم عام — الغاء كتم عام الاول (او مسح المكتومين عام)، وإلا هيتكتم تاني عند اول رسالة."); return; }
       const okF = await unmuteUser(env, chatId, target.id);
@@ -2788,9 +2790,9 @@ async function powerCommands(env, msg, raw) {
     } else {
       let persisted = true;
       try { await env.PROT.put(key, "1"); } catch (e) { persisted = false; }
+      if (!persisted) { await say("❌ التسجيل الداخلي مش متاح دلوقتي — «" + cmdG + "» مش اتنفذ عشان ميبقاش فيه قيد غير متتبع. جرب تاني بعد ما الخدمة ترجع."); return true; }
       const ok = cmdG === "حظر عام" ? await banUser(env, chatId, t.id, "g") : await muteUser(env, chatId, t.id, "g");
-      let note = ok ? "" : "\n❌ تليجرام رفض التنفيذ في الجروب ده — القيد العام متسجل وهيتطبق لما يظهر في اي جروب";
-      if (!persisted) note += "\n⌔ تنبيه: التسجيل العام فشل مؤقتا - القيد مش محفوظ عندي، كرر الامر لما الخدمة ترجع.";
+      const note = ok ? "" : "\n❌ تليجرام رفض التنفيذ في الجروب ده — القيد العام متسجل وهيتطبق لما يظهر في اي جروب";
       await say(`⌔ تم ${cmdG} لـ ${link(t)} ✅${note}`);
     }
     return true;
