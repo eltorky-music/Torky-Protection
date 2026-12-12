@@ -570,12 +570,12 @@ async function whisperPrivate(env, msg) {
   let tname = "العضو";
   const tc = await tg(env, "getChat", { chat_id: st.to });
   if (tc && tc.ok && tc.result) tname = nameOf(tc.result);
-  const r = await send(env, st.chat,
-    `▽ همسه لـ <a href="tg://user?id=${st.to}">${esc(tname)}</a> 🙊\n▽ من ${link(msg.from)}\n▽ دوس على الزر عشان تشوف الهمسه`,
+  const card = `▽ همسه لـ <a href="tg://user?id=${st.to}">${esc(tname)}</a> 🙊\n▽ من ${link(msg.from)}\n▽ دوس على الزر عشان تشوف الهمسه\n▽ بمجرد ما يفتحها هيظهر تم قراءة الهمسه ✅`;
+  const r = await send(env, st.chat, card,
     { reply_markup: { inline_keyboard: [[{ text: "عرض الهمسه 👀", callback_data: "wh:v" }]] } });
   const mid = r && r.ok && r.result && r.result.message_id;
   if (mid) {
-    await env.PROT.put(`whm:${st.chat}:${mid}`, JSON.stringify({ to: st.to, from: uid, text: raw.slice(0, 3500) }), { expirationTtl: 604800 });
+    await env.PROT.put(`whm:${st.chat}:${mid}`, JSON.stringify({ to: st.to, from: uid, text: raw.slice(0, 3500), card, notify: true, read: false }), { expirationTtl: 604800 });
     await send(env, uid, "✅ همستك اتبعتت للجروب، وهو بس اللي هيشوفها 🤫");
   } else {
     await send(env, uid, "❌ معرفتش ابعت للجروب. اتأكد إني لسه موجود فيه.");
@@ -590,6 +590,11 @@ async function whisperView(env, cq) {
   if (!g) { await answer("الهمسة دي خلصت أو اتمسحت", true); return; }
   if (String(cq.from.id) !== String(g.to) && String(cq.from.id) !== String(g.from)) {
     await answer("الهمسة دي مش ليك 🙊", true); return;
+  }
+  if (g.notify && !g.read && String(cq.from.id) === String(g.to)) {
+    g.read = true;
+    await env.PROT.put(`whm:${chatId}:${mid}`, JSON.stringify(g), { expirationTtl: 604800 });
+    await tg(env, "editMessageText", { chat_id: chatId, message_id: mid, text: (g.card || "▽ همسه") + "\n✅ تم قراءة الهمسه", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "عرض الهمسه 👀", callback_data: "wh:v" }]] }, disable_web_page_preview: true });
   }
   let t = g.text;
   if (t.length > 197) t = t.slice(0, 194) + "...";
