@@ -1244,12 +1244,10 @@ async function powerWelcome(env, chatId, member) {
   const title = (await env.PROT.get(`tr:${chatId}:${member.id}`)) || "عضو";
   const cnt = Number(await env.PROT.get(`mc:${chatId}:${member.id}`)) || 0;
   const card =
-    `⌁ ⫷ WELCOME TO GROUP ⫸ ⌁\n` +
-    `⃝⌁ = NAME ⌁: ${esc(nameOf(member))}\n` +
-    `@⌁ = USERNAME ⌁ @${member.username || member.id}\n` +
-    `⌘⌁ = STATS ⌁ ${rank} .\n` +
-    `⫯⌁ = TITLE ⌁ ${title} .\n` +
-    `🌀⌁ = INTERACTION ⌁ ${cnt} رسالة`;
+    `▽ انضم ${link(member)} ⌁\n` +
+    `▽ المعرف: @${member.username || member.id}\n` +
+    `▽ نورت الجروب 🤍\n` +
+    `▽ صل على النبي ﷺ 🤍`;
   const s = await getSettings(env, chatId);
   if (s.welcomePhoto) {
     await tg(env, "sendPhoto", { chat_id: chatId, photo: s.welcomePhoto, caption: card, parse_mode: "HTML" });
@@ -1263,12 +1261,10 @@ async function powerFarewell(env, chatId, member) {
   const title = (await env.PROT.get(`tr:${chatId}:${member.id}`)) || "عضو";
   const cnt = Number(await env.PROT.get(`mc:${chatId}:${member.id}`)) || 0;
   const card =
-    `⌁ ⫷ GOODBYE ⫸ ⌁\n` +
-    `⃝⌁ = NAME ⌁: ${esc(nameOf(member))}\n` +
-    `@⌁ = USERNAME ⌁ @${member.username || member.id}\n` +
-    `⌘⌁ = STATS ⌁ ${rank} .\n` +
-    `⫯⌁ = TITLE ⌁ ${title} .\n` +
-    `🌀⌁ = INTERACTION ⌁ ${cnt} رسالة`;
+    `▽ غادر ${link(member)} ⌁\n` +
+    `▽ المعرف: @${member.username || member.id}\n` +
+    `▽ مع السلامة 👋\n` +
+    `▽ صل على النبي ﷺ 🤍`;
   await send(env, chatId, card);
 }
 
