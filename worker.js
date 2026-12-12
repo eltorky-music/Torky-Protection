@@ -1376,7 +1376,7 @@ async function powerCommands(env, msg, raw) {
   }
 
   // ---- معلومات العضو ----
-  if (/^(ايدي|الايدي)( بالرد)?$/.test(raw)) {
+  if (/^(ايدي|الايدي|ا)( بالرد)?$/.test(raw)) {
     if (!isOn(s, "id")) { await say("⌔ الايدي متعطل في الجروب دي."); return true; }
     const t = raw.includes("بالرد") ? await resolveTarget(env, msg, "") : from;
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
