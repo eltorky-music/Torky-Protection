@@ -2522,8 +2522,18 @@ async function powerCommands(env, msg, raw) {
   if (/^مسح المكتومين$/.test(raw)) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
     const l = await env.PROT.list({ prefix: `m:${chatId}:` });
-    for (const k of l.keys) await env.PROT.delete(k.name);
-    await say(`⌔ تم مسح المكتومين (عدد ${l.keys.length}) ✅`);
+    if (!l.keys.length) { await say("⌔ مفيش مكتومين في القايمة."); return true; }
+    let okN = 0, keptQ = 0, failN = 0;
+    for (const k of l.keys) {
+      const uid = k.name.split(":")[2];
+      if (await env.PROT.get(`q:${chatId}:${uid}`)) { await env.PROT.delete(k.name); keptQ++; continue; }
+      const ok = await unmuteUser(env, chatId, uid);
+      if (ok) okN++; else failN++;
+    }
+    let t = `⌔ مسح المكتومين: اتفك ${okN} ✅`;
+    if (keptQ) t += `\n⌔ ${keptQ} عليهم تقييد — اتشالوا من قائمة المكتومين والتقييد شغال زي ما هو`;
+    if (failN) t += `\n❌ فشل فك ${failN} — لسه في القايمة، جرب تاني`;
+    await say(t);
     return true;
   }
   if (/^غنيلي$/.test(raw)) {
