@@ -10,7 +10,6 @@
 const DEFAULT_OWNER_ID = 1722606117; // ← حط رقم الايدي بتاعك هنا (تجيبه من @userinfobot) — ده مالك المصنع
 const SOURCE_NAME = "سورس التركي للحماية 🛡";
 const DEV_LINE = "المطور: محمود التركي | سورس التركي للحماية — جميع الحقوق محفوظة";
-const WEBHOOK_SECRET = "torky-protection-wh-2026"; // ← غيّرها لأي كلمة سر عشوائية
 // ========================================================
 
 const DEFAULT_SETTINGS = {
@@ -1111,12 +1110,16 @@ async function installTenant(env, uid, chatId, token) {
     await sendKB(env, chatId, "⌔ عذرًا، المصنع وصل للحد الأقصى من البوتات حاليًا — جرب تاني بعدين.");
     return;
   }
+  if (!env.WEBHOOK_SECRET) {
+    await sendKB(env, chatId, "⌔ المصنع محتاج اعداد الويبهوك سيكريت الاول — جرب بعدين.", CANCEL_KB);
+    return;
+  }
   let wh = null;
   try {
     wh = await (await fetch(
       API(token, "setWebhook") +
         `?url=${encodeURIComponent(env.ORIGIN + "/t/" + bot.id)}` +
-        `&secret_token=${encodeURIComponent(WEBHOOK_SECRET)}` +
+        `&secret_token=${encodeURIComponent(env.WEBHOOK_SECRET)}` +
         `&allowed_updates=${encodeURIComponent(JSON.stringify(["message", "edited_message", "callback_query", "my_chat_member", "chat_member"]))}`
     )).json();
   } catch (e) {}
@@ -2686,8 +2689,10 @@ const COMMANDS = [
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const WEBHOOK_SECRET = env.WEBHOOK_SECRET || "";
 
     if (url.pathname === "/setup") {
+      if (!WEBHOOK_SECRET) return new Response("webhook secret not configured", { status: 503 });
       const target = `${url.origin}/`;
       const r = await fetch(
         API(env.BOT_TOKEN, "setWebhook") +
@@ -2708,6 +2713,7 @@ export default {
 
     if (url.pathname === "/") {
       if (request.method === "GET") return new Response("Torky protection factory is running");
+      if (!WEBHOOK_SECRET) return new Response("webhook secret not configured", { status: 503 });
       const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
       if (secret !== WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
       const fenv = {
@@ -2724,6 +2730,7 @@ export default {
     const tm = url.pathname.match(/^\/t\/(\d+)$/);
     if (tm) {
       if (request.method !== "POST") return new Response("not found", { status: 404 });
+      if (!WEBHOOK_SECRET) return new Response("webhook secret not configured", { status: 503 });
       const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
       if (secret !== WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
       const t = await env.PROT.get("t:" + tm[1], "json");
