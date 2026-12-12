@@ -176,13 +176,13 @@ const UNMUTE_PERMS = {
   can_add_web_page_previews: true, can_invite_users: true
 };
 
-async function muteUser(env, chatId, userId) {
+async function muteUser(env, chatId, userId, mark) {
   const r = await tg(env, "restrictChatMember", {
     chat_id: chatId, user_id: userId,
     permissions: MUTE_PERMS, use_independent_chat_permissions: true
   });
   if (!r || !r.ok) return false;
-  await env.PROT.put(`m:${chatId}:${userId}`, "1");
+  await env.PROT.put(`m:${chatId}:${userId}`, mark || "1");
   return true;
 }
 async function unmuteUser(env, chatId, userId) {
@@ -196,11 +196,11 @@ async function unmuteUser(env, chatId, userId) {
   await env.PROT.delete(`m:${chatId}:${userId}`);
   return true;
 }
-async function banUser(env, chatId, userId) {
+async function banUser(env, chatId, userId, mark) {
   await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 });
   const r = await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
   if (!r || !r.ok) { await env.PROT.delete(`kl:${chatId}:${userId}`); return false; }
-  await env.PROT.put(`b:${chatId}:${userId}`, "1");
+  await env.PROT.put(`b:${chatId}:${userId}`, mark || "1");
   return true;
 }
 async function unbanUser(env, chatId, userId) {
@@ -265,8 +265,8 @@ async function guardMessage(env, msg) {
   if (!from || from.is_bot) return;
 
   // global bans / mutes / words (المطور)
-  if (await env.PROT.get("gb:" + from.id)) { await banUser(env, chatId, from.id); await del(env, chatId, msg.message_id); return; }
-  if (await env.PROT.get("gm:" + from.id)) { await muteUser(env, chatId, from.id); await del(env, chatId, msg.message_id); return; }
+  if (await env.PROT.get("gb:" + from.id)) { await banUser(env, chatId, from.id, "g"); await del(env, chatId, msg.message_id); return; }
+  if (await env.PROT.get("gm:" + from.id)) { await muteUser(env, chatId, from.id, "g"); await del(env, chatId, msg.message_id); return; }
   const gw = (await env.PROT.get("gwords", "json")) || [];
   const mt = textOf(msg);
   if (gw.length && mt && gw.some((w) => mt.includes(w))) { await del(env, chatId, msg.message_id); return; }
@@ -1928,11 +1928,14 @@ async function bulkClear(env, chatId, pend) {
   let lifted = 0, kept = 0, failed = 0;
   for (const id of pend.ids) {
     if (pend.kind === "gmc") {
-      if (await env.PROT.get(`m:${chatId}:${id}`) || await env.PROT.get(`q:${chatId}:${id}`)) { await env.PROT.delete("gm:" + id); kept++; continue; }
+      const mv = await env.PROT.get(`m:${chatId}:${id}`);
+      const qv = await env.PROT.get(`q:${chatId}:${id}`);
+      if (qv || (mv && mv !== "g")) { await env.PROT.delete("gm:" + id); kept++; continue; }
       const ok = await unmuteUser(env, chatId, id);
       if (ok) { await env.PROT.delete("gm:" + id); lifted++; } else failed++;
     } else if (pend.kind === "gbc") {
-      if (await env.PROT.get(`b:${chatId}:${id}`)) { await env.PROT.delete("gb:" + id); kept++; continue; }
+      const bv = await env.PROT.get(`b:${chatId}:${id}`);
+      if (bv && bv !== "g") { await env.PROT.delete("gb:" + id); kept++; continue; }
       const ok = await unbanUser(env, chatId, id);
       if (ok) { await env.PROT.delete("gb:" + id); lifted++; } else failed++;
     } else {
@@ -2745,7 +2748,9 @@ async function powerCommands(env, msg, raw) {
     const key = (raw.includes("حظر") ? "gb:" : "gm:") + t.id;
     if (raw === "الغاء كتم عام") {
       let note;
-      if (await env.PROT.get(`m:${chatId}:${t.id}`) || await env.PROT.get(`q:${chatId}:${t.id}`)) { await env.PROT.delete(key); note = "\n▽ اتشال من الكتم العام — ولسه عليه كتم/تقييد محلي في الجروب ده"; }
+      const mv = await env.PROT.get(`m:${chatId}:${t.id}`);
+      const qv = await env.PROT.get(`q:${chatId}:${t.id}`);
+      if (qv || (mv && mv !== "g")) { await env.PROT.delete(key); note = "\n▽ اتشال من الكتم العام — ولسه عليه كتم/تقييد محلي في الجروب ده"; }
       else {
         const ok = await unmuteUser(env, chatId, t.id);
         if (ok) { await env.PROT.delete(key); note = "\n▽ واتفك كتمه في الجروب ده ✅"; }
@@ -2754,7 +2759,8 @@ async function powerCommands(env, msg, raw) {
       await say(`⌔ ${raw} لـ ${link(t)}${note}`);
     } else if (raw === "الغاء حظر عام") {
       let note;
-      if (await env.PROT.get(`b:${chatId}:${t.id}`)) { await env.PROT.delete(key); note = "\n▽ اتشال من الحظر العام — ولسه عليه حظر محلي في الجروب ده"; }
+      const bv = await env.PROT.get(`b:${chatId}:${t.id}`);
+      if (bv && bv !== "g") { await env.PROT.delete(key); note = "\n▽ اتشال من الحظر العام — ولسه عليه حظر محلي في الجروب ده"; }
       else {
         const ok = await unbanUser(env, chatId, t.id);
         if (ok) { await env.PROT.delete(key); note = "\n▽ واتفك حظره في الجروب ده ✅"; }
@@ -2763,7 +2769,7 @@ async function powerCommands(env, msg, raw) {
       await say(`⌔ ${raw} لـ ${link(t)}${note}`);
     } else {
       await env.PROT.put(key, "1");
-      const ok = raw === "حظر عام" ? await banUser(env, chatId, t.id) : await muteUser(env, chatId, t.id);
+      const ok = raw === "حظر عام" ? await banUser(env, chatId, t.id, "g") : await muteUser(env, chatId, t.id, "g");
       const note = ok ? "" : "\n❌ تليجرام رفض التنفيذ في الجروب ده — القيد العام متسجل وهيتطبق لما يظهر في اي جروب";
       await say(`⌔ تم ${raw} لـ ${link(t)} ✅${note}`);
     }
