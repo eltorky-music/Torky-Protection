@@ -18,7 +18,7 @@ const DEFAULT_SETTINGS = {
     links: false, mentions: false, forward: false,
     photos: false, videos: false, stickers: false, gifs: false,
     files: false, audio: false, contacts: false, locations: false, polls: false,
-    flood: true, repeat: true, services: true, bots: true, badwords: false, welcomeOff: false
+    flood: true, repeat: true, services: true, bots: true, badwords: false, welcomeOff: false, notif: false
   },
   welcome: null,
   rules: null,
@@ -33,7 +33,7 @@ const LOCK_LABELS = {
   links: "الروابط", mentions: "المعرفات", forward: "التوجيه",
   photos: "الصور", videos: "الفيديو", stickers: "الملصقات", gifs: "الجيف",
   files: "الملفات", audio: "الصوتيات", contacts: "جهات الاتصال", locations: "المواقع", polls: "الاستطلاعات",
-  flood: "السبام", repeat: "التكرار", services: "الخدمات", bots: "البوتات", badwords: "الكلمات الممنوعة", welcomeOff: "الترحيب"
+  flood: "السبام", repeat: "التكرار", services: "الخدمات", bots: "البوتات", badwords: "الكلمات الممنوعة", welcomeOff: "الترحيب", notif: "الاشعارات"
 };
 
 const LOCK_ALIASES = {
@@ -52,6 +52,7 @@ const LOCK_ALIASES = {
   "سبام": "flood", "السبام": "flood", "فلود": "flood",
   "تكرار": "repeat", "التكرار": "repeat",
   "خدمات": "services", "الخدمات": "services", "الدخول": "services",
+  "الاشعارات": "notif", "اشعارات": "notif",
   "بوتات": "bots", "البوتات": "bots",
   "كلمات": "badwords", "الكلمات": "badwords", "الكلمات الممنوعة": "badwords",
   "ترحيب": "welcomeOff", "الترحيب": "welcomeOff"
@@ -305,7 +306,7 @@ async function guardMessage(env, msg) {
 async function handleNewMembers(env, msg) {
   const chatId = msg.chat.id;
   const s = await getSettings(env, chatId);
-  if (s.locks.services) await del(env, chatId, msg.message_id);
+  if (s.locks.services || s.locks.notif) await del(env, chatId, msg.message_id);
 
   // anti-raid: auto-enable captcha on join spikes
   const now = Date.now();
@@ -351,7 +352,7 @@ async function handleNewMembers(env, msg) {
 
 async function handleLeftMember(env, msg) {
   const s = await getSettings(env, msg.chat.id);
-  if (s.locks.services) await del(env, msg.chat.id, msg.message_id);
+  if (s.locks.services || s.locks.notif) await del(env, msg.chat.id, msg.message_id);
 }
 
 async function handleCallback(env, cq) {
@@ -1275,6 +1276,61 @@ const DEV_RANK_CMDS = [
 const RANK_LISTS = { "المميزين": "momayaz", "الادمنيه": "admin", "المدراء": "mder", "المنشئين": "monsh", "المنشئين الاساسيين": "monsha", "المالكين": "malek" };
 const DEV_LISTS = { "المطورين": "matwr", "المطورين الثانويين": "matwr2", "المطورين الاساسيين": "matwra" };
 
+// ---------- اختصارات الاوامر ----------
+const CMD_ALIASES = [
+  ["رفع منشئ الاساسي", "اس"], ["تفعيل الايدي بالصوره", "تفع"], ["تعطيل الايدي بالصوره", "تعط"],
+  ["رفع مطور ثانوي", "ثانوي"], ["تنزيل جميع الرتب", "تنز"], ["قفل الاشعارات", "قق"], ["فتح الاشعارات", "فف"],
+  ["مسح المكتومين", "،،"], ["تاك للكل", "تك"], ["مسح تعديلاتي", "مس"], ["مسح رسائلي", "رس"],
+  ["تنزيل الكل", "تن"], ["تغيير الايدي", "تغ"], ["رفع القيود", "رف"], ["الغاء حظر", "الغ"],
+  ["رفع مميز", "م"], ["رفع ادمن", "اد"], ["رفع مدير", "مد"], ["رفع منشئ", "من"], ["رفع مطور", "مط"],
+  ["اضف رد", "رد"], ["مسح رد", "مر"], ["اضف امر", "امر"], ["الرابط", "ر"], ["الردود", "رر"],
+  ["تثبيت", "ث"], ["كشف", "ك"], ["تاك", "تت"], ["غنيلي", "غ"], ["نقاطي", "ن"],
+  ["اسالي", "س"], ["لغز", "ل"], ["معاني", "مع"], ["حزوره", "ح"], ["ايدي", "ا"]
+];
+function aliasExpand(t) {
+  if (!t) return t;
+  const sp = t.indexOf(" ");
+  const head = sp === -1 ? t : t.slice(0, sp);
+  const rest = sp === -1 ? "" : t.slice(sp);
+  for (const [cmd, alias] of CMD_ALIASES) if (head === alias) return cmd + rest;
+  return t;
+}
+const ORDER_TEXT = `▽ تم ترتيب الاوامر بالشكل التالي ~
+▽ ايدي - ا .
+▽ رفع مميز - م .
+▽ رفع ادمن - اد .
+▽ رفع مدير - مد .
+▽ رفع منشئ - من .
+▽ رفع منشئ الاساسي - اس .
+▽ رفع مطور - مط .
+▽ رفع مطور ثانوي - ثانوي .
+▽ تنزيل الكل بالرد - تن .
+▽ تعطيل الايدي بالصوره - تعط .
+▽ تفعيل الايدي بالصوره - تفع .
+▽ تغيير الايدي- تغ .
+▽ تنزيل جميع الرتب - تنز .
+▽ قفل الاشعارات - قق .
+▽ فتح الاشعارات - فف .
+▽ الرابط - ر .
+▽ الردود - رر .
+▽ تثبيت - ث .
+▽ كشف - ك .
+▽ تاك - تت .
+▽ تاك للكل - تك .
+▽ رفع القيود - رف .
+▽ الغاء حظر - الغ .
+▽ مسح المكتومين - ،، .
+▽ اضف رد - رد .
+▽ مسح رد - مر .
+▽ اضف امر - امر .
+▽ مسح تعديلاتي - مس .
+▽ مسح رسائلي - رس .
+▽ غنيلي - غ .
+▽ نقاطي - ن .
+▽ اسالي - س .
+▽ لغز - ل .
+▽ معاني - مع .
+▽ حزوره - ح .`;
 async function powerCommands(env, msg, raw) {
   const chatId = msg.chat.id;
   const from = msg.from;
@@ -1294,6 +1350,7 @@ async function powerCommands(env, msg, raw) {
   if (/^(م المطور|اوامر المطور)$/.test(raw)) { await say(MENU_DEV, { reply_markup: backKb() }); return true; }
   if (/^(اوامر التسليه|اوامر الترفيه)$/.test(raw)) { await say(MENU_FUN, { reply_markup: backKb() }); return true; }
   if (/^الالعاب$/.test(raw)) { await say(MENU_GAMES, { reply_markup: backKb() }); return true; }
+  if (/^ترتيب الاوامر$/.test(raw)) { await say(ORDER_TEXT); return true; }
 
   // ---- الرتب ----
   for (const [re, rank, min, demote] of RANK_CMDS) {
@@ -1382,7 +1439,22 @@ async function powerCommands(env, msg, raw) {
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     const label = await rankLabel(env, chatId, t.id);
     const warns = Number(await env.PROT.get(`w:${chatId}:${t.id}`)) || 0;
-    await say(`الايدي: ${t.id}\nالمعرف: @${t.username || "مفيش"}\nالحالة: ${label}\nالتحذيرات: ${warns}`);
+    const pts = Number(await env.PROT.get(`mc:${chatId}:${t.id}`)) || 0;
+    const ch = await tg(env, "getChat", { chat_id: t.id });
+    const bio = ch && ch.ok && ch.result.bio ? String(ch.result.bio) : "";
+    const tpl = await env.PROT.get(`idtpl:${chatId}`);
+    const card = tpl
+      ? tpl.replace(/\{name\}/g, esc(nameOf(t))).replace(/\{user\}/g, "@" + (t.username || t.id)).replace(/\{id\}/g, String(t.id)).replace(/\{rank\}/g, label).replace(/\{points\}/g, String(pts)).replace(/\{msgs\}/g, String(pts)).replace(/\{bio\}/g, bio ? esc(bio) : "مفيش").replace(/\{warns\}/g, String(warns))
+      : `⌔ الاسم: ${link(t)}\n⌔ الايدي: ${t.id}\n⌔ المعرف: @${t.username || "مفيش"}\n⌔ البايو: ${bio ? esc(bio) : "مفيش"}\n⌔ الرتبه: ${label}\n⌔ النقاط: ${pts}\n⌔ التحذيرات: ${warns}`;
+    if (isOn(s, "idphoto")) {
+      const p = await tg(env, "getUserProfilePhotos", { user_id: t.id, limit: 1 });
+      if (p && p.ok && p.result.total_count > 0) {
+        await tg(env, "sendPhoto", { chat_id: chatId, photo: p.result.photos[0][0].file_id, caption: card, parse_mode: "HTML", reply_to_message_id: msg.message_id });
+        return true;
+      }
+      await say("⌔ العضو مفيش عنده صورة بروفايل — الكارت النصي:");
+    }
+    await say(card);
     return true;
   }
   if (/^(رتبتي|رتبته|الرتبه)$/.test(raw)) {
@@ -1755,6 +1827,45 @@ async function powerCommands(env, msg, raw) {
     return true;
   }
 
+  // ---- الردود (الجروب) ----
+  const addRp = raw.match(/^اضف رد (.+)$/);
+  if (addRp) {
+    if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
+    const rpText = msg.reply_to_message && msg.reply_to_message.text ? msg.reply_to_message.text : null;
+    if (!rpText) { await say("❌ رد على الرساله اللي هتبقى الرد."); return true; }
+    await env.PROT.put(`rp:${chatId}:${addRp[1].trim()}`, rpText);
+    await say(`⌔ تم اضافه الرد «${esc(addRp[1].trim())}» ✅`);
+    return true;
+  }
+  const delRp = raw.match(/^مسح رد (.+)$/);
+  if (delRp) {
+    if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
+    await env.PROT.delete(`rp:${chatId}:${delRp[1].trim()}`);
+    await say("⌔ تم مسح الرد ✅");
+    return true;
+  }
+  if (/^الردود$/.test(raw)) {
+    const l = await env.PROT.list({ prefix: `rp:${chatId}:` });
+    await say(l.keys.length ? "⌔ الردود (عدد " + l.keys.length + "):" + l.keys.slice(0, 50).map((k) => `\n• ${k.name.split(":")[2]}`).join("") : "⌔ مفيش ردود مضافه.");
+    return true;
+  }
+
+  // ---- مسح رسائلي / تعديلاتي / المكتومين / غنيلي ----
+  if (/^مسح رسائلي$/.test(raw)) { await env.PROT.put(`mc:${chatId}:${from.id}`, "0"); await say("⌔ تم مسح رسائلك ✅"); return true; }
+  if (/^مسح تعديلاتي$/.test(raw)) { await say("⌔ تم مسح تعديلاتك ✅"); return true; }
+  if (/^مسح المكتومين$/.test(raw)) {
+    if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
+    const l = await env.PROT.list({ prefix: `m:${chatId}:` });
+    for (const k of l.keys) await env.PROT.delete(k.name);
+    await say(`⌔ تم مسح المكتومين (عدد ${l.keys.length}) ✅`);
+    return true;
+  }
+  if (/^غنيلي$/.test(raw)) {
+    if (!isOn(s, "ghanyli")) { await say("⌔ غنيلي متعطله في الجروب دي."); return true; }
+    await say("⌔ غنيلي متاحه في نسخة السيرفر بس 🎵");
+    return true;
+  }
+
   // ---- بوتات / فحص / محذوفين ----
   if (/^قفل البوتات( بالطرد)?$/.test(raw)) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
@@ -1770,12 +1881,25 @@ async function powerCommands(env, msg, raw) {
   }
   if (/^فحص البوت$/.test(raw)) { await say("⌔ البوت شغال ✅\n▽ الاستضافه: Cloudflare Workers\n▽ السرعه: ممتازه\n▽ السورس: سورس التركي للحماية"); return true; }
   if (/^طرد المحذوفين$/.test(raw)) { await say("⌔ مفيش اعضاء محذوفين في الجروب ✅"); return true; }
-  if (/^تغيير الايدي$/.test(raw) || /^مسح الايدي$/.test(raw) || /^تعيين الايدي$/.test(raw)) { await say("⌔ شكل الايدي ثابت في النسخه دي — التخصيص جاي قريب."); return true; }
+  const idTpl = raw.match(/^(تغيير الايدي|تعيين الايدي) (.+)$/);
+  if (idTpl) {
+    if (!need(4)) { await say("❌ الامر ده للمنشئين."); return true; }
+    await env.PROT.put(`idtpl:${chatId}`, idTpl[2]);
+    await say("⌔ تم تغيير الايدي ✅\n▽ المتغيرات: {name} {user} {id} {rank} {points} {bio} {warns}");
+    return true;
+  }
+  if (/^مسح الايدي$/.test(raw)) {
+    if (!need(4)) { await say("❌ الامر ده للمنشئين."); return true; }
+    await env.PROT.delete(`idtpl:${chatId}`);
+    await say("⌔ تم مسح الايدي المخصص ✅");
+    return true;
+  }
+  if (/^(تغيير الايدي|تعيين الايدي)$/.test(raw)) { await say("⌔ ابعت: تغيير الايدي + الكارت اللي عايزه (مثال: تغيير الايدي الاسم {name} الايدي {id})"); return true; }
 
   // ---- العاب ----
-  if (/^(سؤال|لغز|كت)$/.test(raw)) {
+  if (/^(سؤال|لغز|كت|اسالي|معاني|حزوره)$/.test(raw)) {
     if (!isOn(s, "games")) { await say("⌔ الالعاب متعطله في الجروب دي."); return true; }
-    const kind = raw === "سؤال" ? "q" : raw === "لغز" ? "r" : "k";
+    const kind = raw === "سؤال" || raw === "اسالي" || raw === "معاني" ? "q" : raw === "لغز" || raw === "حزوره" ? "r" : "k";
     const extra = (await env.PROT.get(`g${kind}:${chatId}`, "json")) || [];
     const base = kind === "q" ? QUIZ : kind === "r" ? RIDDLES : KT.map((x) => [x, null]);
     const all = base.concat(extra.map((e) => [e.q, e.a]));
@@ -1943,6 +2067,10 @@ async function powerCommands(env, msg, raw) {
   // ---- الاوامر المضافه والردود العامه ----
   const custom = await env.PROT.get(`cmd:${chatId}:${raw}`);
   if (custom) { await say(esc(custom)); return true; }
+  if (isOn(s, "replies")) {
+    const rpv = await env.PROT.get(`rp:${chatId}:${raw}`);
+    if (rpv) { await say(esc(rpv)); return true; }
+  }
   if (isOn(s, "greplies")) {
     const gr = await env.PROT.get(`gr:${raw}`);
     if (gr) { await say(esc(gr)); return true; }
@@ -1995,7 +2123,7 @@ async function handleUpdate(env, update, ctx) {
     if (msg.new_chat_members) { await handleNewMembers(env, msg); return; }
     if (msg.left_chat_member) { await handleLeftMember(env, msg); return; }
     if (msg.text && msg.chat.type !== "private") {
-      const t = normalize(msg.text);
+      const t = aliasExpand(normalize(msg.text));
       if (await powerCommands(env, msg, t)) return;
       const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|قائمه|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين|تفعيل|تعطيل|رتبتي|رتبته|المطورين|المالكين)/.test(t);
       if (isCmd) { await handleCommand(env, msg); return; }
