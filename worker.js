@@ -177,27 +177,35 @@ const UNMUTE_PERMS = {
 };
 
 async function muteUser(env, chatId, userId) {
-  await tg(env, "restrictChatMember", {
+  const r = await tg(env, "restrictChatMember", {
     chat_id: chatId, user_id: userId,
     permissions: MUTE_PERMS, use_independent_chat_permissions: true
   });
+  if (!r || !r.ok) return false;
   await env.PROT.put(`m:${chatId}:${userId}`, "1");
+  return true;
 }
 async function unmuteUser(env, chatId, userId) {
-  await tg(env, "restrictChatMember", {
+  const r = await tg(env, "restrictChatMember", {
     chat_id: chatId, user_id: userId,
     permissions: UNMUTE_PERMS, use_independent_chat_permissions: true
   });
+  if (!r || !r.ok) return false;
   await env.PROT.delete(`m:${chatId}:${userId}`);
+  return true;
 }
 async function banUser(env, chatId, userId) {
   await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 });
-  await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
+  const r = await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
+  if (!r || !r.ok) return false;
   await env.PROT.put(`b:${chatId}:${userId}`, "1");
+  return true;
 }
 async function unbanUser(env, chatId, userId) {
-  await tg(env, "unbanChatMember", { chat_id: chatId, user_id: userId, only_if_banned: true });
+  const r = await tg(env, "unbanChatMember", { chat_id: chatId, user_id: userId, only_if_banned: true });
+  if (!r || !r.ok) return false;
   await env.PROT.delete(`b:${chatId}:${userId}`);
+  return true;
 }
 async function kickUser(env, chatId, userId) {
   await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 });
@@ -815,8 +823,8 @@ async function handleCommand(env, msg, expandedRaw) {
   }
 
   // ---- admin commands ----
-  const admin = await isAdmin(env, chatId, from.id);
-  if (!admin) return;
+  const admin = (await levelOf(env, chatId, from.id)) >= 2 || (await isAdmin(env, chatId, from.id));
+  if (!admin) return notAdmin(env, chatId);
 
   const args = raw.replace(/^\S+\s*/, "").trim();
 
@@ -933,10 +941,12 @@ async function handleCommand(env, msg, expandedRaw) {
     if (await isAdmin(env, chatId, target.id)) { await send(env, chatId, "❌ مينفعش تنفذ الأمر ده على مشرف."); return; }
 
     if (cmd === "حظر") {
-      await banUser(env, chatId, target.id);
+      const okB = await banUser(env, chatId, target.id);
+      if (!okB) { await send(env, chatId, "❌ مقدرتش احظر العضو ده — اتأكد من صلاحيات البوت."); return; }
       await send(env, chatId, `🚫 تم حظر ${link(target)} من الجروب.`);
     } else if (cmd === "فك الحظر") {
-      await unbanUser(env, chatId, target.id);
+      const okU = await unbanUser(env, chatId, target.id);
+      if (!okU) { await send(env, chatId, "❌ مقدرتش افك الحظر — اتأكد من صلاحيات البوت."); return; }
       await send(env, chatId, `✅ اتفك حظر ${link(target)}.`);
     } else if (cmd === "طرد") {
       const kicked = await kickUser(env, chatId, target.id);
@@ -957,10 +967,12 @@ async function handleCommand(env, msg, expandedRaw) {
         await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}`);
       }
     } else if (cmd === "كتم") {
-      await muteUser(env, chatId, target.id);
+      const okM = await muteUser(env, chatId, target.id);
+      if (!okM) { await send(env, chatId, "❌ مقدرتش اكتم العضو ده — اتأكد من صلاحيات البوت."); return; }
       await send(env, chatId, `🤐 تم كتم ${link(target)}.`);
     } else if (cmd === "فك الكتم") {
-      await unmuteUser(env, chatId, target.id);
+      const okF = await unmuteUser(env, chatId, target.id);
+      if (!okF) { await send(env, chatId, "❌ مقدرتش افك الكتم — اتأكد من صلاحيات البوت."); return; }
       await send(env, chatId, `🔊 اتفك كتم ${link(target)}.`);
     } else if (cmd === "تحذير") {
       const s = await getSettings(env, chatId);
