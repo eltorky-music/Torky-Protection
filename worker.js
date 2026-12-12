@@ -631,6 +631,7 @@ async function sarhStart(env, msg) {
   const bu = await botUsername(env);
   if (!bu) return;
   const payload = `s_${msg.from.id}_${String(chatId).replace("-", "")}`;
+  await env.PROT.put(`sri:${msg.from.id}`, JSON.stringify({ chat: chatId, ts: Date.now() }), { expirationTtl: 86400 });
   const deep = `https://t.me/${bu}?start=${payload}`;
   await send(env, chatId,
     `💌 ${link(msg.from)} عايز يسمع رايكم بصراحه 🤫\nدوس الزرار وابعتله رساله — هو مش هيعرف انت مين\nعايز كارت زيه؟ اكتب: صارحني`,
@@ -646,12 +647,14 @@ async function sarhPrivate(env, msg) {
   if (m) {
     if (String(uid) === m[1]) { await send(env, uid, "❌ ده لينك الصراحة بتاعك انت 😅 الناس هي اللي تبعتلك."); return true; }
     const target = Number(m[1]);
+    const inv = await env.PROT.get(`sri:${target}`, "json");
+    if (!inv || String(-Number(m[2])) !== String(inv.chat)) { await send(env, uid, "⌔ اللينك ده مش شغال — خلي صاحبك يكتب «صارحني» في الجروب الاول ويعمل كارت جديد."); return true; }
     if (await env.PROT.get("srx:" + target)) { await send(env, uid, "⌔ صاحبك موقف استقبال رسايل الصراحة دلوقتي."); return true; }
     await env.PROT.put("sr:" + uid, JSON.stringify({ to: target }), { expirationTtl: 900 });
     await send(env, uid, "⌔ ابعت رسالتك دلوقتي (نص بس) وهوصلها من غير ما يعرف انت مين 🤫\n⌔ اكتب «الغاء» لو غيرت رايك.");
     return true;
   }
-  if (raw === "وقف صراحة") { await env.PROT.put("srx:" + uid, "1"); await send(env, uid, "⌔ اتوقف استقبال رسايل الصراحة. رجعها في أي وقت بـ «شغل صراحة»."); return true; }
+  if (raw === "وقف صراحة") { await env.PROT.put("srx:" + uid, "1"); await env.PROT.delete(`sri:${uid}`); await send(env, uid, "⌔ اتوقف استقبال رسايل الصراحة، وكارتك القديم بطل يستقبل. رجعها في أي وقت بـ «شغل صراحة» واكتب «صارحني» تاني في الجروب."); return true; }
   if (raw === "شغل صراحة") { await env.PROT.delete("srx:" + uid); await send(env, uid, "⌔ رجعت تستقبل رسايل الصراحة ✅"); return true; }
   const st = await env.PROT.get("sr:" + uid, "json");
   if (!st) return false;
@@ -659,6 +662,8 @@ async function sarhPrivate(env, msg) {
   if (!raw || raw.startsWith("/")) { await send(env, uid, "⌔ ابعت رسالة نصية عادية، أو «الغاء»."); return true; }
   if (windowHit(floodMap, "sr:" + uid, 3, 600000)) { await env.PROT.delete("sr:" + uid); await send(env, uid, "❌ بعت رسايل كتير في وقت قصير، استنى شوية وجرب تاني."); return true; }
   await env.PROT.delete("sr:" + uid);
+  const inv2 = await env.PROT.get(`sri:${st.to}`, "json");
+  if (!inv2) { await send(env, uid, "⌔ صاحبك قفل استقبال رسايل الصراحة قبل ما رسالتك توصل."); return true; }
   if (await env.PROT.get("srx:" + st.to)) { await send(env, uid, "⌔ صاحبك موقف استقبال رسايل الصراحة دلوقتي."); return true; }
   const d = await send(env, st.to, `💌 رسالة صراحة جديدة:\n\n${esc(raw.slice(0, 1000))}\n\n▽ مش هتعرف مين بعتها. لو عايز توقف الرسايل دي اكتب «وقف صراحة».`);
   if (d && d.ok) await send(env, uid, "✅ رسالتك وصلت 🤫");
