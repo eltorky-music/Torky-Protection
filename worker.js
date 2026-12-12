@@ -1200,12 +1200,24 @@ async function installTenant(env, uid, chatId, token) {
     return;
   }
   const bot = me.result;
-  if (await env.PROT.get("t:" + bot.id)) {
+  let existing = null;
+  const existingRaw = await env.PROT.get("t:" + bot.id);
+  if (existingRaw) {
+    try { existing = JSON.parse(existingRaw); } catch (e) { existing = null; }
+    if (!existing || existing.owner !== uid) {
+      await env.PROT.delete("st:" + uid);
+      await sendKB(env, chatId, "⌔ البوت ده متنصب قبل كده على المصنع.");
+      return;
+    }
+  }
+  const reinstall = !!existing;
+  const mine = await env.PROT.get("u:" + uid);
+  if (mine && mine !== String(bot.id)) {
     await env.PROT.delete("st:" + uid);
-    await sendKB(env, chatId, "⌔ البوت ده متنصب قبل كده على المصنع.");
+    await sendKB(env, chatId, "⌔ عندك بوت تاني متنصب على المصنع بالفعل — احذفه الاول قبل تنصيب بوت جديد.");
     return;
   }
-  if ((await tenantCount(env)) >= MAX_BOTS) {
+  if (!reinstall && (await tenantCount(env)) >= MAX_BOTS) {
     await env.PROT.delete("st:" + uid);
     await sendKB(env, chatId, "⌔ عذرًا، المصنع وصل للحد الأقصى من البوتات حاليًا — جرب تاني بعدين.");
     return;
@@ -1216,7 +1228,12 @@ async function installTenant(env, uid, chatId, token) {
   }
   let cur = null;
   try { cur = await (await fetch(API(token, "getWebhookInfo"), { method: "POST" })).json(); } catch (e) {}
-  if (cur && cur.ok && cur.result && cur.result.url && !String(cur.result.url).startsWith(env.ORIGIN + "/t/")) {
+  if (!cur || !cur.ok || !cur.result || typeof cur.result.url !== "string") {
+    await env.PROT.delete("st:" + uid);
+    await sendKB(env, chatId, "⌔ مش قادر اتحقق من حالة تسجيل البوت دلوقتي — جرب تاني بعد شوية. بوتك زي ما هو، مفيش اي تغيير اتعمل فيه.", CANCEL_KB);
+    return;
+  }
+  if (cur.result.url && !String(cur.result.url).startsWith(env.ORIGIN + "/t/")) {
     await env.PROT.delete("st:" + uid);
     await sendKB(env, chatId, "⌔ البوت ده مربوط بخدمة تانية حاليا — المصنع مش هياخد مكانها. افصل البوت من الخدمة التانية الاول وبعدين جرب تاني.", CANCEL_KB);
     return;
@@ -1226,7 +1243,9 @@ async function installTenant(env, uid, chatId, token) {
     await env.PROT.put("u:" + uid, String(bot.id));
     await env.PROT.delete("st:" + uid);
   } catch (e) {
-    try { await env.PROT.delete("t:" + bot.id); await env.PROT.delete("u:" + uid); } catch (e2) {}
+    if (!reinstall) {
+      try { await env.PROT.delete("t:" + bot.id); await env.PROT.delete("u:" + uid); } catch (e2) {}
+    }
     await sendKB(env, chatId, "⌔ تنصيب البوتات مش متاح مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية. بوتك زي ما هو، مفيش اي تغيير اتعمل فيه.", CANCEL_KB);
     return;
   }
@@ -1239,8 +1258,25 @@ async function installTenant(env, uid, chatId, token) {
         `&allowed_updates=${encodeURIComponent(JSON.stringify(["message", "edited_message", "callback_query", "my_chat_member", "chat_member"]))}`
     )).json();
   } catch (e) {}
-  if (!wh || !wh.ok) {
-    try { await env.PROT.delete("t:" + bot.id); await env.PROT.delete("u:" + uid); } catch (e) {}
+  if (!wh) {
+    let verify = null;
+    try { verify = await (await fetch(API(token, "getWebhookInfo"), { method: "POST" })).json(); } catch (e) {}
+    if (verify && verify.ok && verify.result && String(verify.result.url) === env.ORIGIN + "/t/" + bot.id) {
+      wh = { ok: true };
+    } else if (verify && verify.ok && verify.result && !verify.result.url) {
+      if (!reinstall) {
+        try { await env.PROT.delete("t:" + bot.id); await env.PROT.delete("u:" + uid); } catch (e) {}
+      }
+      await sendKB(env, chatId, "⌔ حصل خطأ أثناء التنصيب — بوتك زي ما هو، مفيش اي تغيير اتعمل فيه. جرب تاني كمان شوية.", CANCEL_KB);
+      return;
+    } else {
+      await sendKB(env, chatId, "⌔ نتيجة التنصيب غير مؤكدة — ممكن يكون التسجيل تم وممكن لا. ابعت نفس التوكن تاني بعد شوية للتأكيد (مش هيحصل تنصيب مكرر).", CANCEL_KB);
+      return;
+    }
+  } else if (!wh.ok) {
+    if (!reinstall) {
+      try { await env.PROT.delete("t:" + bot.id); await env.PROT.delete("u:" + uid); } catch (e) {}
+    }
     await sendKB(env, chatId, "⌔ حصل خطأ أثناء التنصيب — بوتك زي ما هو، مفيش اي تغيير اتعمل فيه. جرب تاني كمان شوية.", CANCEL_KB);
     return;
   }
