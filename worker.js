@@ -594,7 +594,7 @@ async function whisperView(env, cq) {
   if (g.notify && !g.read && String(cq.from.id) === String(g.to)) {
     g.read = true;
     await env.PROT.put(`whm:${chatId}:${mid}`, JSON.stringify(g), { expirationTtl: 604800 });
-    await tg(env, "editMessageText", { chat_id: chatId, message_id: mid, text: (g.card || "▽ همسه") + "\n✅ تم قراءة الهمسه", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "عرض الهمسه 👀", callback_data: "wh:v" }]] }, disable_web_page_preview: true });
+    await tg(env, "editMessageText", { chat_id: chatId, message_id: mid, text: (g.card || "▽ همسه") + "\n✅ تم قراءة الهمسه", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "تم قراءة الهمسه ✅", callback_data: "wh:v" }]] }, disable_web_page_preview: true });
   }
   let t = g.text;
   if (t.length > 197) t = t.slice(0, 194) + "...";
