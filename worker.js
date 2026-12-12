@@ -823,7 +823,7 @@ async function handleCommand(env, msg, expandedRaw) {
   }
 
   // ---- admin commands ----
-  const admin = (await levelOf(env, chatId, from.id)) >= 2 || (await isAdmin(env, chatId, from.id));
+  const admin = await isAdmin(env, chatId, from.id);
   if (!admin) return notAdmin(env, chatId);
 
   const args = raw.replace(/^\S+\s*/, "").trim();
