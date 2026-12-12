@@ -940,7 +940,13 @@ async function handleCommand(env, msg, expandedRaw) {
       await kickUser(env, chatId, target.id);
       const kc = (Number(await env.PROT.get(`kc:${chatId}:${from.id}`)) || 0) + 1;
       await env.PROT.put(`kc:${chatId}:${from.id}`, String(kc));
-      await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}`);
+      let ownerLine = "";
+      try {
+        const adm = await tg(env, "getChatAdministrators", { chat_id: chatId });
+        const creator = adm && adm.ok && Array.isArray(adm.result) ? adm.result.find((a) => a.status === "creator" && a.user && !a.user.is_bot) : null;
+        if (creator) ownerLine = `\nالمالك : ${link(creator.user)}`;
+      } catch (e) {}
+      await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}${ownerLine}`);
     } else if (cmd === "كتم") {
       await muteUser(env, chatId, target.id);
       await send(env, chatId, `🤐 تم كتم ${link(target)}.`);
