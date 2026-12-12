@@ -395,6 +395,7 @@ async function forceSubPrompt(env, msg) {
 
 async function handleCallback(env, cq) {
   const data = cq.data || "";
+  if (data.startsWith("xo:")) { await xoCallback(env, cq); return; }
   if (data === "fs:verify") {
     const m = await tg(env, "getChatMember", { chat_id: "@" + FORCE_SUB, user_id: cq.from.id });
     const sub = m && m.ok && m.result && !["left", "kicked"].includes(m.result.status);
@@ -430,6 +431,100 @@ async function handleCallback(env, cq) {
   } else {
     await tg(env, "answerCallbackQuery", { callback_query_id: cq.id });
   }
+}
+
+// ---------- لعبة XO ----------
+function xoWinner(b) {
+  const L = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  for (const w of L) { const a = w[0], c = w[1], d = w[2]; if (b[a] && b[a] === b[c] && b[a] === b[d]) return b[a]; }
+  return b.every((x) => x) ? "draw" : "";
+}
+function xoKey(chatId, mid) { return `xo:${chatId}:${mid}`; }
+function xoBoardKb(g) {
+  const rows = [];
+  for (let r = 0; r < 3; r++) {
+    const row = [];
+    for (let c = 0; c < 3; c++) {
+      const i = r * 3 + c;
+      const v = g.board[i];
+      row.push({ text: v === "X" ? "✕" : v === "O" ? "◯" : "·", callback_data: g.over ? "xo:n" : `xo:m:${i}` });
+    }
+    rows.push(row);
+  }
+  if (!g.over) rows.push([{ text: "استسلام", callback_data: "xo:e" }, { text: "انهاء اللعبة", callback_data: "xo:x" }]);
+  return { inline_keyboard: rows };
+}
+function xoGameText(g) {
+  const x = `${link(g.p1)} ✕`;
+  const o = g.p2 ? `${link(g.p2)} ◯` : "◯";
+  let tail;
+  if (g.over === "X") tail = `🏆 الفائز: ${x}`;
+  else if (g.over === "O") tail = `🏆 الفائز: ${o}`;
+  else if (g.over === "draw") tail = `▽ تعادل 🤝 مفيش فايز`;
+  else if (g.over === "end") tail = `▽ انتهت اللعبة`;
+  else if (g.over === "resignX") tail = `🏳 استسلم ${link(g.p1)} — الفائز: ${o}`;
+  else if (g.over === "resignO") tail = `🏳 استسلم ${link(g.p2)} — الفائز: ${x}`;
+  else tail = `▽ الدور على: ${g.turn === 1 ? x : o}`;
+  return `▽ لعبة XO\n▽ ${x} ضد ${o}\n${tail}`;
+}
+async function xoStart(env, msg) {
+  const chatId = msg.chat.id;
+  const r = await send(env, chatId,
+    `▽ تحدي XO\n▽ اللاعب الأول: ${link(msg.from)}\n▽ مستني خصم ينضم...\nدوس الزر تحت عشان تلعب معاه`,
+    { reply_markup: { inline_keyboard: [[{ text: "انضم للعبة", callback_data: "xo:j" }]] } });
+  const mid = r && r.ok && r.result && r.result.message_id;
+  if (!mid) return;
+  await env.PROT.put(xoKey(chatId, mid), JSON.stringify({
+    p1: msg.from, p2: null, board: ["", "", "", "", "", "", "", "", ""], turn: 1, over: ""
+  }), { expirationTtl: 7200 });
+}
+async function xoCallback(env, cq) {
+  const data = cq.data || "";
+  const chatId = cq.message && cq.message.chat.id;
+  const mid = cq.message && cq.message.message_id;
+  const answer = (t, alert) => tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: t, show_alert: !!alert });
+  if (!chatId || !mid) { await answer("مش قادر ألاقي اللعبة", true); return; }
+  const key = xoKey(chatId, mid);
+  const g = await env.PROT.get(key, "json");
+  if (!g) { await answer("اللعبة دي خلصت أو اتمسحت", true); return; }
+  const edit = (text, kb) => tg(env, "editMessageText", { chat_id: chatId, message_id: mid, text, parse_mode: "HTML", reply_markup: kb, disable_web_page_preview: true });
+  if (data === "xo:n") { await answer(""); return; }
+  if (data === "xo:j") {
+    if (g.p2) { await answer("في لعبة شغالة بالفعل 😅", true); return; }
+    if (String(cq.from.id) === String(g.p1.id)) { await answer("انت اللي بدأت التحدي، مستني خصم ينضم 😅", true); return; }
+    g.p2 = cq.from;
+    await env.PROT.put(key, JSON.stringify(g), { expirationTtl: 7200 });
+    await edit(xoGameText(g), xoBoardKb(g));
+    await answer("انضميت للعبة ✅ انت ◯");
+    return;
+  }
+  if (!g.p2 || g.over) { await answer("اللعبة خلصت", true); return; }
+  const isP1 = String(cq.from.id) === String(g.p1.id);
+  const isP2 = String(cq.from.id) === String(g.p2.id);
+  if (!isP1 && !isP2) { await answer("اللعبة دي مش ليك 😅", true); return; }
+  if (data === "xo:e" || data === "xo:x") {
+    g.over = data === "xo:e" ? (isP1 ? "resignX" : "resignO") : "end";
+    await env.PROT.delete(key);
+    await edit(xoGameText(g), xoBoardKb(g));
+    await answer(data === "xo:e" ? "استسلمت 🏳" : "اتنهت اللعبة");
+    return;
+  }
+  const mm = data.match(/^xo:m:(\d)$/);
+  if (mm) {
+    const i = Number(mm[1]);
+    if ((g.turn === 1 && !isP1) || (g.turn === 2 && !isP2)) { await answer("مش دورك 😅", true); return; }
+    if (g.board[i]) { await answer("الخانة دي متاخده", true); return; }
+    g.board[i] = g.turn === 1 ? "X" : "O";
+    const w = xoWinner(g.board);
+    if (w) g.over = w;
+    else g.turn = g.turn === 1 ? 2 : 1;
+    if (g.over) await env.PROT.delete(key);
+    else await env.PROT.put(key, JSON.stringify(g), { expirationTtl: 7200 });
+    await edit(xoGameText(g), xoBoardKb(g));
+    await answer("");
+    return;
+  }
+  await answer("");
 }
 
 // ---------- Commands ----------
@@ -894,8 +989,7 @@ async function factoryMessage(env, msg) {
   }
 
   if (/^\/start/.test(raw) || clean === "البداية") {
-    await sendKB(env, chatId,
-      "⋆ مرحبا بك في صانع بوتات حمايه لسورس التركي المجاني💡.\n⋆ قم بتنصيب بوت مجاني الان وبحقوقك انت وقناتك ✅.");
+    await sendKB(env, chatId, "⌔ اختار من الازرار اللي تحت 👇");
     return;
   }
   if (clean === "صنع بوت") {
@@ -1156,7 +1250,7 @@ const MENU_GAMES = `▽ الالعاب
 ${SEP}
 ▽ سؤال ، لغز ، كت
 ▽ اضف سؤال / لغز / كت ← للمطور
-▽ العاب اكتر قريبا ⚡️`;
+▽ xo ← تحدي لعبة اكس او في الجروب ⚡️`;
 
 const MENU_DEV = `▽ اوامر المطور الاساسي
 ${SEP}
@@ -2217,6 +2311,7 @@ async function handleUpdate(env, update, ctx) {
     }
     if (msg.text && msg.chat.type !== "private") {
       const t = aliasExpand(normalize(msg.text));
+      if (/^(xo|اكس او|اكس أو|اكسو)$/i.test(t)) { await xoStart(env, msg); return; }
       if (await powerCommands(env, msg, t)) return;
       const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|قائمه|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين|تفعيل|تعطيل|رتبتي|رتبته|المطورين|المالكين)/.test(t);
       if (isCmd) { await handleCommand(env, msg); return; }
