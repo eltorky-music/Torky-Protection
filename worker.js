@@ -60,6 +60,10 @@ const LOCK_ALIASES = {
 // ---------- Telegram API ----------
 const API = (token, method) => `https://api.telegram.org/bot${token}/${method}`;
 
+// failure-only operational logging: allowlisted method label + numeric code only (no payloads/identifiers)
+const TG_METHODS = new Set(["answerCallbackQuery", "banChatMember", "copyMessage", "deleteMessage", "editMessageReplyMarkup", "editMessageText", "exportChatInviteLink", "getChat", "getChatAdministrators", "getChatMember", "getChatMemberCount", "getMe", "getUserProfilePhotos", "getWebhookInfo", "leaveChat", "pinChatMessage", "promoteChatMember", "restrictChatMember", "sendMessage", "sendPhoto", "setChatAdministratorCustomTitle", "setChatDescription", "setChatPermissions", "setChatPhoto", "setChatTitle", "setMyCommands", "setMyName", "unbanChatMember", "unpinChatMessage"]);
+const tgLabel = (m) => TG_METHODS.has(m) ? m : "other";
+
 async function tg(env, method, body) {
   try {
     const r = await fetch(API(env.BOT_TOKEN, method), {
@@ -67,8 +71,14 @@ async function tg(env, method, body) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body || {})
     });
-    return await r.json();
+    const j = await r.json();
+    if (!j || j.ok !== true) {
+      const code = j && typeof j.error_code === "number" ? j.error_code : (r && typeof r.status === "number" ? r.status : 0);
+      console.error("tg_fail " + tgLabel(method) + " " + code);
+    }
+    return j;
   } catch (e) {
+    console.error("tg_fail " + tgLabel(method) + " network");
     return { ok: false, error: String(e) };
   }
 }
@@ -2982,6 +2992,7 @@ async function handleUpdate(env, update, ctx) {
     }
     await guardMessage(env, msg);
   } catch (e) {
+    console.error("handler_error");
     // never let one update kill the webhook
   }
 }
