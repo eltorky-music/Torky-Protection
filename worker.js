@@ -624,6 +624,47 @@ async function gameAnswer(env, msg, t) {
   return true;
 }
 
+// ---------- صارحني ----------
+async function sarhStart(env, msg) {
+  const chatId = msg.chat.id;
+  const bu = await botUsername(env);
+  if (!bu) return;
+  const payload = `s_${msg.from.id}_${String(chatId).replace("-", "")}`;
+  const deep = `https://t.me/${bu}?start=${payload}`;
+  await send(env, chatId,
+    `💌 ${link(msg.from)} عايز يسمع رايكم بصراحه 🤫\nدوس الزرار وابعتله رساله — هو مش هيعرف انت مين\nعايز كارت زيه؟ اكتب: صارحني`,
+    { reply_markup: { inline_keyboard: [
+      [{ text: "ابعتله رساله 💌", url: deep }],
+      [{ text: "ابعته لصحابك 📩", url: "https://t.me/share/url?url=" + encodeURIComponent(deep) }]
+    ] } });
+}
+async function sarhPrivate(env, msg) {
+  const uid = msg.from.id;
+  const raw = (msg.text || "").trim();
+  const m = raw.match(/^\/start s_(\d+)_(\d+)$/);
+  if (m) {
+    if (String(uid) === m[1]) { await send(env, uid, "❌ ده لينك الصراحة بتاعك انت 😅 الناس هي اللي تبعتلك."); return true; }
+    const target = Number(m[1]);
+    if (await env.PROT.get("srx:" + target)) { await send(env, uid, "⌔ صاحبك موقف استقبال رسايل الصراحة دلوقتي."); return true; }
+    await env.PROT.put("sr:" + uid, JSON.stringify({ to: target }), { expirationTtl: 900 });
+    await send(env, uid, "⌔ ابعت رسالتك دلوقتي (نص بس) وهوصلها من غير ما يعرف انت مين 🤫\n⌔ اكتب «الغاء» لو غيرت رايك.");
+    return true;
+  }
+  if (raw === "وقف صراحة") { await env.PROT.put("srx:" + uid, "1"); await send(env, uid, "⌔ اتوقف استقبال رسايل الصراحة. رجعها في أي وقت بـ «شغل صراحة»."); return true; }
+  if (raw === "شغل صراحة") { await env.PROT.delete("srx:" + uid); await send(env, uid, "⌔ رجعت تستقبل رسايل الصراحة ✅"); return true; }
+  const st = await env.PROT.get("sr:" + uid, "json");
+  if (!st) return false;
+  if (raw === "الغاء" || raw === "إلغاء") { await env.PROT.delete("sr:" + uid); await send(env, uid, "⌔ اتلغت الرسالة."); return true; }
+  if (!raw || raw.startsWith("/")) { await send(env, uid, "⌔ ابعت رسالة نصية عادية، أو «الغاء»."); return true; }
+  if (windowHit(floodMap, "sr:" + uid, 3, 600000)) { await env.PROT.delete("sr:" + uid); await send(env, uid, "❌ بعت رسايل كتير في وقت قصير، استنى شوية وجرب تاني."); return true; }
+  await env.PROT.delete("sr:" + uid);
+  if (await env.PROT.get("srx:" + st.to)) { await send(env, uid, "⌔ صاحبك موقف استقبال رسايل الصراحة دلوقتي."); return true; }
+  const d = await send(env, st.to, `💌 رسالة صراحة جديدة:\n\n${esc(raw.slice(0, 1000))}\n\n▽ مش هتعرف مين بعتها. لو عايز توقف الرسايل دي اكتب «وقف صراحة».`);
+  if (d && d.ok) await send(env, uid, "✅ رسالتك وصلت 🤫");
+  else await send(env, uid, "❌ معرفتش أوصلها — لازم صاحبك يكون فاتح البوت خاص الاول.");
+  return true;
+}
+
 // ---------- Commands ----------
 const HELP_TEXT = `🛡 <b>أوامر الحماية</b>
 
@@ -1342,6 +1383,7 @@ ${SEP}
 ▽ نسبه الذكاء ، نسبه الغباء
 ▽ زواج ~ طلاك ← { بالرد }
 ▽ همسه ← بالرد على العضو
+▽ صارحني ← رسايل بصراحة على الخاص
 ▽ ثنائي اليوم`;
 
 const MENU_GAMES = `▽ قائمه العاب البوت
@@ -2580,11 +2622,13 @@ async function handleUpdate(env, update, ctx) {
       const t = aliasExpand(normalize(msg.text));
       if (/^(xo|اكس او|اكس أو|اكسو)$/i.test(t)) { await xoStart(env, msg); return; }
       if (/^همس[هة]$/.test(t)) { await whisperStart(env, msg); return; }
+      if (/^صارحني$/.test(t)) { await sarhStart(env, msg); return; }
       if (await powerCommands(env, msg, t)) return;
       if (await gameAnswer(env, msg, t)) return;
       const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|قائمه|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين|تفعيل|تعطيل|رتبتي|رتبته|المطورين|المالكين)/.test(t);
       if (isCmd) { await handleCommand(env, msg); return; }
     } else if (msg.text && msg.chat.type === "private") {
+      if (await sarhPrivate(env, msg)) return;
       if (await whisperPrivate(env, msg)) return;
       if (env.IS_FACTORY) { await factoryMessage(env, msg); return; }
       await handleCommand(env, msg);
