@@ -1077,12 +1077,16 @@ async function handleCommand(env, msg, expandedRaw) {
   }
   if (/^المحظورين$/.test(raw)) {
     const l = await env.PROT.list({ prefix: `b:${chatId}:` });
-    await send(env, chatId, l.keys.length ? "🚫 المحظورين (عدد " + l.keys.length + "):" + l.keys.slice(0, 30).map((k) => "\n• <code>" + k.name.split(":")[2] + "</code>").join("") : "مفيش محظورين.");
+    const ids = [];
+    for (const k of l.keys.slice(0, 60)) { const v = await env.PROT.get(k.name); if (v !== "g") ids.push(k.name.split(":")[2]); }
+    await send(env, chatId, ids.length ? "🚫 المحظورين (عدد " + ids.length + "):" + ids.slice(0, 30).map((id) => "\n• <code>" + id + "</code>").join("") : "مفيش محظورين.");
     return;
   }
   if (/^المكتومين$/.test(raw)) {
     const l = await env.PROT.list({ prefix: `m:${chatId}:` });
-    await send(env, chatId, l.keys.length ? "🤐 المكتومين (عدد " + l.keys.length + "):" + l.keys.slice(0, 30).map((k) => "\n• <code>" + k.name.split(":")[2] + "</code>").join("") : "مفيش مكتومين.");
+    const ids = [];
+    for (const k of l.keys.slice(0, 60)) { const v = await env.PROT.get(k.name); if (v !== "g") ids.push(k.name.split(":")[2]); }
+    await send(env, chatId, ids.length ? "🤐 المكتومين (عدد " + ids.length + "):" + ids.slice(0, 30).map((id) => "\n• <code>" + id + "</code>").join("") : "مفيش مكتومين.");
     return;
   }
 }
