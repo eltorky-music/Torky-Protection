@@ -291,7 +291,18 @@ async function guardMessage(env, msg) {
   const mcKey = `mc:${chatId}:${from.id}`;
   const cur = Number(await env.PROT.get(mcKey)) || 0;
   try { await env.PROT.put(mcKey, String(cur + 1)); } catch (e) {}
-  if (from.first_name) { try { await env.PROT.put("n:" + from.id, nameOf(from), { expirationTtl: 2592000 }); } catch (e) {} }
+  if (from.first_name) {
+    try {
+      const nm = nameOf(from);
+      const day = new Date().toISOString().slice(0, 10);
+      const nv = await env.PROT.get("n:" + from.id);
+      const nd = await env.PROT.get("nw:" + from.id);
+      if (nv !== nm || nd !== day) {
+        await env.PROT.put("n:" + from.id, nm, { expirationTtl: 2592000 });
+        await env.PROT.put("nw:" + from.id, day, { expirationTtl: 2592000 });
+      }
+    } catch (e) {}
+  }
   const act = (await env.PROT.get(`act:${chatId}`, "json")) || [];
   if (act[0] !== from.id) {
     const i = act.indexOf(from.id);
@@ -2975,7 +2986,18 @@ async function handleUpdate(env, update, ctx) {
     phase = "message";
     if (msg.new_chat_members) { phase = "join"; await handleNewMembers(env, msg); return; }
     if (msg.left_chat_member) { phase = "leave"; await handleLeftMember(env, msg); return; }
-    if (msg.chat.type !== "private" && msg.from && msg.from.username) { try { await env.PROT.put("u:" + msg.from.username.toLowerCase(), String(msg.from.id), { expirationTtl: 2592000 }); } catch (e) {} }
+    if (msg.chat.type !== "private" && msg.from && msg.from.username) {
+      try {
+        const uname = msg.from.username.toLowerCase();
+        const day = new Date().toISOString().slice(0, 10);
+        const uv = await env.PROT.get("u:" + uname);
+        const ud = await env.PROT.get("uw:" + uname);
+        if (uv !== String(msg.from.id) || ud !== day) {
+          await env.PROT.put("u:" + uname, String(msg.from.id), { expirationTtl: 2592000 });
+          await env.PROT.put("uw:" + uname, day, { expirationTtl: 2592000 });
+        }
+      } catch (e) {}
+    }
     if (msg.chat.type !== "private" && msg.from) {
       if (!(await forceSubOk(env, msg))) { await forceSubPrompt(env, msg); return; }
     }
