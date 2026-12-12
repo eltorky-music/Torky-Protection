@@ -187,12 +187,15 @@ const UNMUTE_PERMS = {
 };
 
 async function muteUser(env, chatId, userId, mark) {
-  try { await env.PROT.put(`m:${chatId}:${userId}`, mark || "1"); } catch (e) { return "blocked"; }
+  try { await env.PROT.put(`m:${chatId}:${userId}`, mark || "1"); } catch (e) { if (mark !== "g") return "blocked"; }
   const r = await tg(env, "restrictChatMember", {
     chat_id: chatId, user_id: userId,
     permissions: MUTE_PERMS, use_independent_chat_permissions: true
   });
-  if (!r || !r.ok) { try { await env.PROT.delete(`m:${chatId}:${userId}`); } catch (e) {} return false; }
+  if (!r || !r.ok) {
+    try { await env.PROT.delete(`m:${chatId}:${userId}`); } catch (e) { return "stale"; }
+    return false;
+  }
   return true;
 }
 async function unmuteUser(env, chatId, userId) {
@@ -207,10 +210,13 @@ async function unmuteUser(env, chatId, userId) {
   return true;
 }
 async function banUser(env, chatId, userId, mark) {
-  try { await env.PROT.put(`b:${chatId}:${userId}`, mark || "1"); } catch (e) { return "blocked"; }
+  try { await env.PROT.put(`b:${chatId}:${userId}`, mark || "1"); } catch (e) { if (mark !== "g") return "blocked"; }
   try { await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 }); } catch (e) {}
   const r = await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
-  if (!r || !r.ok) { try { await env.PROT.delete(`b:${chatId}:${userId}`); await env.PROT.delete(`kl:${chatId}:${userId}`); } catch (e) {} return false; }
+  if (!r || !r.ok) {
+    try { await env.PROT.delete(`b:${chatId}:${userId}`); await env.PROT.delete(`kl:${chatId}:${userId}`); } catch (e) { return "stale"; }
+    return false;
+  }
   return true;
 }
 async function unbanUser(env, chatId, userId) {
@@ -287,10 +293,12 @@ async function guardMessage(env, msg) {
   try { await env.PROT.put(mcKey, String(cur + 1)); } catch (e) {}
   if (from.first_name) { try { await env.PROT.put("n:" + from.id, nameOf(from), { expirationTtl: 2592000 }); } catch (e) {} }
   const act = (await env.PROT.get(`act:${chatId}`, "json")) || [];
-  const i = act.indexOf(from.id);
-  if (i >= 0) act.splice(i, 1);
-  act.unshift(from.id);
-  try { await env.PROT.put(`act:${chatId}`, JSON.stringify(act.slice(0, 20))); } catch (e) {}
+  if (act[0] !== from.id) {
+    const i = act.indexOf(from.id);
+    if (i >= 0) act.splice(i, 1);
+    act.unshift(from.id);
+    try { await env.PROT.put(`act:${chatId}`, JSON.stringify(act.slice(0, 20))); } catch (e) {}
+  }
 
   if (await isAdmin(env, chatId, from.id)) return;
   const s = await getSettings(env, chatId);
@@ -961,6 +969,7 @@ async function handleCommand(env, msg, expandedRaw) {
     if (cmd === "حظر") {
       const okB = await banUser(env, chatId, target.id);
       if (okB === "blocked") { await send(env, chatId, "❌ التسجيل الداخلي مش متاح دلوقتي — الامر مش اتنفذ عشان ميبقاش فيه قيد غير متتبع. جرب تاني بعد ما الخدمة ترجع."); return; }
+      if (okB === "stale") { await send(env, chatId, "❌ تليجرام رفض الحظر — العضو مش محظور فعليا، بس مقدرتش امسح السجل المؤقت فممكن يظهر في القايمة بالغلط."); return; }
       if (!okB) { await send(env, chatId, "❌ مقدرتش احظر العضو ده — اتأكد من صلاحيات البوت."); return; }
       await send(env, chatId, `🚫 تم حظر ${link(target)} من الجروب.`);
     } else if (cmd === "فك الحظر") {
@@ -988,6 +997,7 @@ async function handleCommand(env, msg, expandedRaw) {
     } else if (cmd === "كتم") {
       const okM = await muteUser(env, chatId, target.id);
       if (okM === "blocked") { await send(env, chatId, "❌ التسجيل الداخلي مش متاح دلوقتي — الامر مش اتنفذ عشان ميبقاش فيه قيد غير متتبع. جرب تاني بعد ما الخدمة ترجع."); return; }
+      if (okM === "stale") { await send(env, chatId, "❌ تليجرام رفض الكتم — العضو مش مكتوم فعليا، بس مقدرتش امسح السجل المؤقت فممكن يظهر في القايمة بالغلط."); return; }
       if (!okM) { await send(env, chatId, "❌ مقدرتش اكتم العضو ده — اتأكد من صلاحيات البوت."); return; }
       await send(env, chatId, `🤐 تم كتم ${link(target)}.`);
     } else if (cmd === "فك الكتم") {
