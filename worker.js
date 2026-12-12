@@ -3018,6 +3018,7 @@ async function handleUpdate(env, update, ctx) {
       const head0 = sp0 === -1 ? t : t.slice(0, sp0);
       const custA = await env.PROT.get(`al:${msg.chat.id}:${head0}`);
       if (custA) t = custA + (sp0 === -1 ? "" : t.slice(sp0));
+      if (!msg.from.is_bot && /^بوت$/.test(t)) { await send(env, msg.chat.id, "نعم يا قلبي، يا رب يكون خير"); return; }
       if (/^(xo|اكس او|اكس أو|اكسو)$/i.test(t)) { await xoStart(env, msg); return; }
       if (/^همس[هة]$/.test(t)) { await whisperStart(env, msg); return; }
       if (/^صارحني$/.test(t)) { await sarhStart(env, msg); return; }
