@@ -894,8 +894,8 @@ async function factoryMessage(env, msg) {
 }
 
 // ---------- سورس باور ستايل: رتب + قوائم + اوامر ----------
-const LV = { momayaz: 1, admin: 2, mder: 3, monsh: 4, monsha: 5, malek: 6, matwr: 7, matwr2: 8, matwra: 9 };
-const RAR = { momayaz: "مميز", admin: "ادمن", mder: "مدير", monsh: "منشئ", monsha: "منشئ اساسي", malek: "مالك", matwr: "مطور", matwr2: "مطور ثانوي", matwra: "مطور اساسي" };
+const LV = { momayaz: 1, admin: 2, mder: 3, monsh: 4, monsha: 5, malek: 6, matwr: 7, matwr2: 8, matwra: 9, matwrs: 9.5 };
+const RAR = { momayaz: "مميز", admin: "ادمن", mder: "مدير", monsh: "منشئ", monsha: "منشئ اساسي", malek: "مالك", matwr: "مطور", matwr2: "مطور ثانوي", matwra: "مطور اساسي", matwrs: "مطور السورس" };
 const OLD_RANK_MAP = { dev: "mder", primary_dev: "monsha", owner: "malek" };
 
 async function effOwner(env) {
@@ -1109,8 +1109,8 @@ ${SEP}
 const MENU_DEV = `▽ اوامر المطور الاساسي
 ${SEP}
 ▽ تفعيل ، تعطيل ← البوت
-▽ رفع ، تنزيل ← مطور اساسي ، مطور ثانوي ، مطور
-▽ المطورين الاساسيين ، المطورين الثانويين ، المطورين
+▽ رفع ، تنزيل ← مطور سورس ، مطور اساسي ، مطور ثانوي ، مطور
+▽ مطورين السورس ، المطورين الاساسيين ، المطورين الثانويين ، المطورين
 ▽ تغيير المطور الاساسي ← { بالرد }
 ▽ تفعيل ، الغاء ← الوضع المدفوع + الايدي
 ▽ حظر جروب ← { الايدي }
@@ -1269,12 +1269,13 @@ const RANK_CMDS = [
   [/^رفع مالك$/, "malek", 7, false], [/^تنزيل مالك$/, "malek", 7, true]
 ];
 const DEV_RANK_CMDS = [
+  [/^رفع مطور سورس$/, "matwrs"], [/^تنزيل مطور سورس$/, "matwrs"],
   [/^رفع مطور اساسي$/, "matwra"], [/^تنزيل مطور اساسي$/, "matwra"],
   [/^رفع مطور ثانوي$/, "matwr2"], [/^تنزيل مطور ثانوي$/, "matwr2"],
   [/^رفع مطور$/, "matwr"], [/^تنزيل مطور$/, "matwr"]
 ];
 const RANK_LISTS = { "المميزين": "momayaz", "الادمنيه": "admin", "المدراء": "mder", "المنشئين": "monsh", "المنشئين الاساسيين": "monsha", "المالكين": "malek" };
-const DEV_LISTS = { "المطورين": "matwr", "المطورين الثانويين": "matwr2", "المطورين الاساسيين": "matwra" };
+const DEV_LISTS = { "المطورين": "matwr", "المطورين الثانويين": "matwr2", "المطورين الاساسيين": "matwra", "مطورين السورس": "matwrs", "المطورين السورس": "matwrs" };
 
 // ---------- اختصارات الاوامر ----------
 const CMD_ALIASES = [
@@ -1367,7 +1368,8 @@ async function powerCommands(env, msg, raw) {
   }
   for (const [re, rank] of DEV_RANK_CMDS) {
     if (re.test(raw)) {
-      if (lvl < 10) { await say("❌ الامر ده للمطور الاساسي بس."); return true; }
+      const minLvl = rank === "matwrs" ? 10 : 9.5;
+      if (lvl < minLvl) { await say(rank === "matwrs" ? "❌ الامر ده لمالك المصنع بس." : "❌ الامر ده لمطورين السورس وفوق."); return true; }
       const t = await resolveTarget(env, msg, args2(raw));
       if (!t) { await say("❌ رد على رسالة العضو."); return true; }
       if (/^تنزيل/.test(raw)) { await env.PROT.delete("d:" + t.id); await say(`⌔ العضو › ${link(t)}\n⌔ تم تنزيله من ${RAR[rank]} ✅`); }
