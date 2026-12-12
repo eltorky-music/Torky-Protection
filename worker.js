@@ -2951,13 +2951,15 @@ async function powerCallback(env, cq) {
 
 // ---------- Webhook ----------
 async function handleUpdate(env, update, ctx) {
+  let phase = "dispatch";
   try {
-    if (update.my_chat_member) await handleMyChatMember(env, update.my_chat_member);
-    if (update.callback_query) await handleCallback(env, update.callback_query);
+    if (update.my_chat_member) { phase = "my_chat_member"; await handleMyChatMember(env, update.my_chat_member); }
+    if (update.callback_query) { phase = "callback"; await handleCallback(env, update.callback_query); }
     const msg = update.message || update.edited_message;
     if (!msg || !msg.chat) return;
-    if (msg.new_chat_members) { await handleNewMembers(env, msg); return; }
-    if (msg.left_chat_member) { await handleLeftMember(env, msg); return; }
+    phase = "message";
+    if (msg.new_chat_members) { phase = "join"; await handleNewMembers(env, msg); return; }
+    if (msg.left_chat_member) { phase = "leave"; await handleLeftMember(env, msg); return; }
     if (msg.chat.type !== "private" && msg.from && msg.from.username) { await env.PROT.put("u:" + msg.from.username.toLowerCase(), String(msg.from.id), { expirationTtl: 2592000 }); }
     if (msg.chat.type !== "private" && msg.from) {
       if (!(await forceSubOk(env, msg))) { await forceSubPrompt(env, msg); return; }
@@ -2971,6 +2973,7 @@ async function handleUpdate(env, update, ctx) {
       if (await rpFlow(env, msg)) return;
     }
     if (msg.text && msg.chat.type !== "private") {
+      phase = "group";
       let t = aliasExpand(normalize(msg.text));
       const sp0 = t.indexOf(" ");
       const head0 = sp0 === -1 ? t : t.slice(0, sp0);
@@ -2982,17 +2985,19 @@ async function handleUpdate(env, update, ctx) {
       if (await powerCommands(env, msg, t)) return;
       if (await gameAnswer(env, msg, t)) return;
       const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|قائمه|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين|تفعيل|تعطيل|رتبتي|رتبته|المطورين|المالكين)/.test(t);
-      if (isCmd) { await handleCommand(env, msg, t); return; }
+      if (isCmd) { phase = "command"; await handleCommand(env, msg, t); return; }
     } else if (msg.text && msg.chat.type === "private") {
+      phase = "private";
       if (await sarhPrivate(env, msg)) return;
       if (await whisperPrivate(env, msg)) return;
       if (env.IS_FACTORY) { await factoryMessage(env, msg); return; }
       await handleCommand(env, msg);
       return;
     }
+    phase = "guard";
     await guardMessage(env, msg);
   } catch (e) {
-    console.error("handler_error");
+    console.error("handler_error " + phase);
     // never let one update kill the webhook
   }
 }
