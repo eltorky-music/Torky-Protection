@@ -940,13 +940,18 @@ async function handleCommand(env, msg, expandedRaw) {
       await kickUser(env, chatId, target.id);
       const kc = (Number(await env.PROT.get(`kc:${chatId}:${from.id}`)) || 0) + 1;
       await env.PROT.put(`kc:${chatId}:${from.id}`, String(kc));
-      let ownerLine = "";
+      let creator = null;
       try {
         const adm = await tg(env, "getChatAdministrators", { chat_id: chatId });
-        const creator = adm && adm.ok && Array.isArray(adm.result) ? adm.result.find((a) => a.status === "creator" && a.user && !a.user.is_bot) : null;
-        if (creator) ownerLine = `\nالمالك : ${link(creator.user)}`;
+        creator = adm && adm.ok && Array.isArray(adm.result) ? adm.result.find((a) => a.status === "creator" && a.user && !a.user.is_bot) : null;
       } catch (e) {}
-      await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}${ownerLine}`);
+      if (creator) {
+        const ow = creator.user;
+        const ownerRef = ow.username ? "@" + ow.username : link(ow);
+        await send(env, chatId, `▽ تاك للمالكين\n--- --- --- --- --- --- --- ---\n1 - ${ownerRef}\n▽ نداء للمالك { > <a href="tg://user?id=${ow.id}">Click</a> < }\n▽ المشرف { ${link(from)} }\n▽ قام بطرد عضو من الجروب\n▽ عدد الطرد الحالي {${kc}}`);
+      } else {
+        await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}`);
+      }
     } else if (cmd === "كتم") {
       await muteUser(env, chatId, target.id);
       await send(env, chatId, `🤐 تم كتم ${link(target)}.`);
