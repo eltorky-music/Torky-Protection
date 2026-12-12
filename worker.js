@@ -619,7 +619,11 @@ async function handleCommand(env, msg) {
       await send(env, chatId, `✅ اتفك حظر ${link(target)}.`);
     } else if (cmd === "طرد") {
       await kickUser(env, chatId, target.id);
-      await send(env, chatId, `👢 تم طرد ${link(target)} — يقدر يرجع تاني بلينك الدعوة.`);
+      const kc = (Number(await env.PROT.get(`kc:${chatId}:${from.id}`)) || 0) + 1;
+      await env.PROT.put(`kc:${chatId}:${from.id}`, String(kc));
+      const st = await getSettings(env, chatId);
+      const warnsLeft = Math.max(st.warnLimit - (Number(await env.PROT.get(`w:${chatId}:${target.id}`)) || 0), 0);
+      await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}\nعدد التحذيرات المتبقية : ${warnsLeft}`);
     } else if (cmd === "كتم") {
       await muteUser(env, chatId, target.id);
       await send(env, chatId, `🤐 تم كتم ${link(target)}.`);
