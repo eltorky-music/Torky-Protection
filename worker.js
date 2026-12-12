@@ -397,6 +397,7 @@ async function forceSubPrompt(env, msg) {
 async function handleCallback(env, cq) {
   const data = cq.data || "";
   if (data.startsWith("xo:")) { await xoCallback(env, cq); return; }
+  if (data.startsWith("like:")) { await likeCallback(env, cq); return; }
   if (data === "wh:v") { await whisperView(env, cq); return; }
   if (data === "fs:verify") {
     const m = await tg(env, "getChatMember", { chat_id: "@" + FORCE_SUB, user_id: cq.from.id });
@@ -663,6 +664,31 @@ async function sarhPrivate(env, msg) {
   if (d && d.ok) await send(env, uid, "✅ رسالتك وصلت 🤫");
   else await send(env, uid, "❌ معرفتش أوصلها — لازم صاحبك يكون فاتح البوت خاص الاول.");
   return true;
+}
+
+// ---------- اعجاب البروفايل ----------
+function likeKb(chatLikes, target) {
+  return { inline_keyboard: [[{ text: `❤️ ${chatLikes}`, callback_data: `like:${target}` }]] };
+}
+async function likeCount(env, chatId, target) {
+  const arr = (await env.PROT.get(`lkp:${chatId}:${target}`, "json")) || [];
+  return arr.length;
+}
+async function likeCallback(env, cq) {
+  const target = cq.data.slice(5);
+  const chatId = cq.message && cq.message.chat.id;
+  const mid = cq.message && cq.message.message_id;
+  const answer = (t) => tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: t });
+  if (!chatId || !mid) { await answer("❌"); return; }
+  if (String(cq.from.id) === target) { await answer("❌ مش تقدر تعمل لايك لنفسك 😅"); return; }
+  const key = `lkp:${chatId}:${target}`;
+  const arr = (await env.PROT.get(key, "json")) || [];
+  const i = arr.indexOf(cq.from.id);
+  const liked = i < 0;
+  if (liked) arr.push(cq.from.id); else arr.splice(i, 1);
+  await env.PROT.put(key, JSON.stringify(arr));
+  await tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: mid, reply_markup: likeKb(arr.length, target) });
+  await answer(liked ? `احببت البروفايل ❤️ (${arr.length})` : `شلت الاعجاب 💔 (${arr.length})`);
 }
 
 // ---------- Commands ----------
@@ -1879,15 +1905,17 @@ async function powerCommands(env, msg, raw) {
     const card = tpl
       ? tpl.replace(/\{name\}/g, esc(nameOf(t))).replace(/\{user\}/g, "@" + (t.username || t.id)).replace(/\{id\}/g, String(t.id)).replace(/\{rank\}/g, label).replace(/\{points\}/g, String(pts)).replace(/\{msgs\}/g, String(pts)).replace(/\{bio\}/g, bio ? esc(bio) : "مفيش").replace(/\{warns\}/g, String(warns))
       : other ? `▽ ايديه: ${t.id}\n▽ معرفه: @${t.username || "مفيش"}\n▽ رتبته: ${label}\n▽ رسائله: ${pts}\n▽ تعديلاته: 0\n▽ تفاعله: ${interOther}` : `⌁ ⫷ WELCOME TO GROUP ⫸ ⌁\n༄ NAME ⌁ ${link(t)}\n@ USERNAME ⌁ @${t.username || "مفيش"}\n✪ STATS ⌁ ${label}\n🜲 TITLE ⌁ ${title}\n✿ INTERACTION ⌁ ${inter}`;
+    const likes = await likeCount(env, chatId, t.id);
+    const lkb = likeKb(likes, t.id);
     if (isOn(s, "idphoto")) {
       const p = await tg(env, "getUserProfilePhotos", { user_id: t.id, limit: 1 });
       if (p && p.ok && p.result.total_count > 0) {
-        await tg(env, "sendPhoto", { chat_id: chatId, photo: p.result.photos[0][0].file_id, caption: card, parse_mode: "HTML", reply_to_message_id: msg.message_id });
+        await tg(env, "sendPhoto", { chat_id: chatId, photo: p.result.photos[0][0].file_id, caption: card, parse_mode: "HTML", reply_to_message_id: msg.message_id, reply_markup: lkb });
         return true;
       }
       await say("⌔ العضو مفيش عنده صورة بروفايل — الكارت النصي:");
     }
-    await say(card);
+    await say(card, { reply_markup: lkb });
     return true;
   }
   if (/^(رتبتي|رتبته|الرتبه)$/.test(raw)) {
