@@ -362,8 +362,49 @@ async function handleLeftMember(env, msg) {
   }
 }
 
+// ---------- الاشتراك الاجباري (قناه السورس) ----------
+const FORCE_SUB = "Eltorky_1_7_5";
+async function forceSubOk(env, msg) {
+  const chatId = msg.chat.id;
+  const from = msg.from;
+  if (!from || from.is_bot) return true;
+  if (msg.sender_chat && String(msg.sender_chat.id) === String(chatId)) return true;
+  try {
+    if (String(from.id) === String(await effOwner(env))) return true;
+    if ((await env.PROT.get(`fs:${from.id}`)) === "1") return true;
+    const m = await tg(env, "getChatMember", { chat_id: "@" + FORCE_SUB, user_id: from.id });
+    if (!m || !m.ok) return true;
+    if (!["left", "kicked"].includes(m.result.status)) {
+      await env.PROT.put(`fs:${from.id}`, "1", { expirationTtl: 3600 });
+      return true;
+    }
+    return false;
+  } catch (e) { return true; }
+}
+async function forceSubPrompt(env, msg) {
+  await del(env, msg.chat.id, msg.message_id);
+  await send(env, msg.chat.id,
+    `⌔ عذرًا ${link(msg.from)} 🌸\n▽ لازم تشترك في قناه السورس الأول عشان تقدر تكتب في الجروب:\n▽ @${FORCE_SUB}\n▽ بعد الاشتراك اضغط «تم الاشتراك ✅»`,
+    { reply_markup: { inline_keyboard: [
+      [{ text: "⌔ قناه السورس", url: "https://t.me/" + FORCE_SUB }],
+      [{ text: "تم الاشتراك ✅", callback_data: "fs:verify" }]
+    ] } });
+}
+
 async function handleCallback(env, cq) {
   const data = cq.data || "";
+  if (data === "fs:verify") {
+    const m = await tg(env, "getChatMember", { chat_id: "@" + FORCE_SUB, user_id: cq.from.id });
+    const sub = m && m.ok && m.result && !["left", "kicked"].includes(m.result.status);
+    if (sub) {
+      await env.PROT.put(`fs:${cq.from.id}`, "1", { expirationTtl: 3600 });
+      await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "تمام ✅ اشتركت، تقدر تستخدم البوت دلوقتي" });
+      if (cq.message) await tg(env, "deleteMessage", { chat_id: cq.message.chat.id, message_id: cq.message.message_id });
+    } else {
+      await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "لسه مشتركتش ❌ اشترك في القناة الأول وبعدين اضغط تاني", show_alert: true });
+    }
+    return;
+  }
   if (data.startsWith("p:") || data.startsWith("tg:") || data.startsWith("lk:")) {
     if (await powerCallback(env, cq)) return;
   }
@@ -2150,6 +2191,9 @@ async function handleUpdate(env, update, ctx) {
     if (!msg || !msg.chat) return;
     if (msg.new_chat_members) { await handleNewMembers(env, msg); return; }
     if (msg.left_chat_member) { await handleLeftMember(env, msg); return; }
+    if (msg.chat.type !== "private" && msg.from) {
+      if (!(await forceSubOk(env, msg))) { await forceSubPrompt(env, msg); return; }
+    }
     if (msg.text && msg.chat.type !== "private") {
       const t = aliasExpand(normalize(msg.text));
       if (await powerCommands(env, msg, t)) return;
