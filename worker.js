@@ -112,7 +112,7 @@ async function getSettings(env, chatId) {
   return s;
 }
 async function saveSettings(env, chatId, s) {
-  await env.PROT.put("s:" + chatId, JSON.stringify(s));
+  try { await env.PROT.put("s:" + chatId, JSON.stringify(s)); return true; } catch (e) { return false; }
 }
 
 // ---------- Auth ----------
