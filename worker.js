@@ -192,6 +192,7 @@ async function unmuteUser(env, chatId, userId) {
   await env.PROT.delete(`m:${chatId}:${userId}`);
 }
 async function banUser(env, chatId, userId) {
+  await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 });
   await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
   await env.PROT.put(`b:${chatId}:${userId}`, "1");
 }
@@ -200,6 +201,7 @@ async function unbanUser(env, chatId, userId) {
   await env.PROT.delete(`b:${chatId}:${userId}`);
 }
 async function kickUser(env, chatId, userId) {
+  await env.PROT.put(`kl:${chatId}:${userId}`, "1", { expirationTtl: 120 });
   await tg(env, "banChatMember", { chat_id: chatId, user_id: userId });
   await tg(env, "unbanChatMember", { chat_id: chatId, user_id: userId, only_if_banned: true });
 }
@@ -353,7 +355,11 @@ async function handleNewMembers(env, msg) {
 async function handleLeftMember(env, msg) {
   const s = await getSettings(env, msg.chat.id);
   if (s.locks.services || s.locks.notif) await del(env, msg.chat.id, msg.message_id);
-  if (isOn(s, "welcome") && msg.left_chat_member && !msg.left_chat_member.is_bot) await powerFarewell(env, msg.chat.id, msg.left_chat_member);
+  if (isOn(s, "welcome") && msg.left_chat_member && !msg.left_chat_member.is_bot) {
+    const klk = `kl:${msg.chat.id}:${msg.left_chat_member.id}`;
+    if (await env.PROT.get(klk)) { await env.PROT.delete(klk); }
+    else await powerFarewell(env, msg.chat.id, msg.left_chat_member);
+  }
 }
 
 async function handleCallback(env, cq) {
@@ -621,9 +627,7 @@ async function handleCommand(env, msg) {
       await kickUser(env, chatId, target.id);
       const kc = (Number(await env.PROT.get(`kc:${chatId}:${from.id}`)) || 0) + 1;
       await env.PROT.put(`kc:${chatId}:${from.id}`, String(kc));
-      const st = await getSettings(env, chatId);
-      const warnsLeft = Math.max(st.warnLimit - (Number(await env.PROT.get(`w:${chatId}:${target.id}`)) || 0), 0);
-      await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}\nعدد التحذيرات المتبقية : ${warnsLeft}`);
+      await send(env, chatId, `قام أحد المشرفين بطرد مستخدم\nUser : ${esc(nameOf(target))}\nUser id : ${target.id}\nعدد الأشخاص الذين طردهم : ${kc}`);
     } else if (cmd === "كتم") {
       await muteUser(env, chatId, target.id);
       await send(env, chatId, `🤐 تم كتم ${link(target)}.`);
