@@ -396,6 +396,7 @@ async function forceSubPrompt(env, msg) {
 async function handleCallback(env, cq) {
   const data = cq.data || "";
   if (data.startsWith("xo:")) { await xoCallback(env, cq); return; }
+  if (data === "wh:v") { await whisperView(env, cq); return; }
   if (data === "fs:verify") {
     const m = await tg(env, "getChatMember", { chat_id: "@" + FORCE_SUB, user_id: cq.from.id });
     const sub = m && m.ok && m.result && !["left", "kicked"].includes(m.result.status);
@@ -525,6 +526,73 @@ async function xoCallback(env, cq) {
     return;
   }
   await answer("");
+}
+
+// ---------- الهمسة ----------
+const botUserCache = new Map(); // token -> username
+async function botUsername(env) {
+  const tok = env.BOT_TOKEN;
+  if (botUserCache.has(tok)) return botUserCache.get(tok);
+  const r = await tg(env, "getMe", {});
+  const u = r && r.ok && r.result && r.result.username;
+  if (u) botUserCache.set(tok, u);
+  return u || null;
+}
+async function whisperStart(env, msg) {
+  const chatId = msg.chat.id;
+  const target = msg.reply_to_message && msg.reply_to_message.from;
+  if (!target || target.is_bot) { await send(env, chatId, "❌ رد على رسالة العضو اللي عايز تهمسله واكتب «همسه»"); return; }
+  if (String(target.id) === String(msg.from.id)) { await send(env, chatId, "❌ مش هتهمس لنفسك يا بطل 😅"); return; }
+  const bu = await botUsername(env);
+  if (!bu) return;
+  const payload = `w_${String(chatId).replace("-", "")}_${msg.from.id}_${target.id}`;
+  await send(env, chatId,
+    `▽ اضغط لارسال همسه الي » ${link(target)}`,
+    { reply_markup: { inline_keyboard: [[{ text: "اضغط هنا لارسال الهمسه 🤫", url: `https://t.me/${bu}?start=${payload}` }]] } });
+}
+async function whisperPrivate(env, msg) {
+  const uid = msg.from.id;
+  const raw = (msg.text || "").trim();
+  const m = raw.match(/^\/start w_(\d+)_(\d+)_(\d+)$/);
+  if (m) {
+    if (String(uid) !== m[2]) { await send(env, uid, "❌ اللينك ده مش ليك."); return true; }
+    const gChat = -Number(m[1]);
+    await env.PROT.put("wh:" + uid, JSON.stringify({ chat: gChat, to: Number(m[3]) }), { expirationTtl: 900 });
+    await send(env, uid, "⌔ ابعت الهمسه دلوقتي في رسالة نصية، وهوصلها من غير ما حد في الجروب يشوفها 🤫\n⌔ اكتب «الغاء» لو غيرت رايك.");
+    return true;
+  }
+  const st = await env.PROT.get("wh:" + uid, "json");
+  if (!st) return false;
+  if (raw === "الغاء" || raw === "إلغاء") { await env.PROT.delete("wh:" + uid); await send(env, uid, "⌔ اتلغت الهمسه."); return true; }
+  if (!raw || raw.startsWith("/")) { await send(env, uid, "⌔ ابعت الهمسه نص عادي في رسالة، أو اكتب «الغاء»."); return true; }
+  await env.PROT.delete("wh:" + uid);
+  let tname = "العضو";
+  const tc = await tg(env, "getChat", { chat_id: st.to });
+  if (tc && tc.ok && tc.result) tname = nameOf(tc.result);
+  const r = await send(env, st.chat,
+    `▽ همسه لـ <a href="tg://user?id=${st.to}">${esc(tname)}</a> 🙊\n▽ من ${link(msg.from)}\n▽ دوس على الزر عشان تشوف الهمسه`,
+    { reply_markup: { inline_keyboard: [[{ text: "عرض الهمسه 👀", callback_data: "wh:v" }]] } });
+  const mid = r && r.ok && r.result && r.result.message_id;
+  if (mid) {
+    await env.PROT.put(`whm:${st.chat}:${mid}`, JSON.stringify({ to: st.to, from: uid, text: raw.slice(0, 3500) }), { expirationTtl: 604800 });
+    await send(env, uid, "✅ همستك اتبعتت للجروب، وهو بس اللي هيشوفها 🤫");
+  } else {
+    await send(env, uid, "❌ معرفتش ابعت للجروب. اتأكد إني لسه موجود فيه.");
+  }
+  return true;
+}
+async function whisperView(env, cq) {
+  const chatId = cq.message && cq.message.chat.id;
+  const mid = cq.message && cq.message.message_id;
+  const answer = (t, alert) => tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: t, show_alert: !!alert });
+  const g = chatId && mid ? await env.PROT.get(`whm:${chatId}:${mid}`, "json") : null;
+  if (!g) { await answer("الهمسة دي خلصت أو اتمسحت", true); return; }
+  if (String(cq.from.id) !== String(g.to) && String(cq.from.id) !== String(g.from)) {
+    await answer("الهمسة دي مش ليك 🙊", true); return;
+  }
+  let t = g.text;
+  if (t.length > 197) t = t.slice(0, 194) + "...";
+  await answer(t, true);
 }
 
 // ---------- Commands ----------
@@ -1244,6 +1312,7 @@ ${SEP}
 ▽ نسبه الرجوله ، نسبه الانوثه
 ▽ نسبه الذكاء ، نسبه الغباء
 ▽ زواج ~ طلاك ← { بالرد }
+▽ همسه ← بالرد على العضو
 ▽ ثنائي اليوم`;
 
 const MENU_GAMES = `▽ الالعاب
@@ -2312,10 +2381,12 @@ async function handleUpdate(env, update, ctx) {
     if (msg.text && msg.chat.type !== "private") {
       const t = aliasExpand(normalize(msg.text));
       if (/^(xo|اكس او|اكس أو|اكسو)$/i.test(t)) { await xoStart(env, msg); return; }
+      if (/^همس[هة]$/.test(t)) { await whisperStart(env, msg); return; }
       if (await powerCommands(env, msg, t)) return;
       const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|قائمه|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين|تفعيل|تعطيل|رتبتي|رتبته|المطورين|المالكين)/.test(t);
       if (isCmd) { await handleCommand(env, msg); return; }
     } else if (msg.text && msg.chat.type === "private") {
+      if (await whisperPrivate(env, msg)) return;
       if (env.IS_FACTORY) { await factoryMessage(env, msg); return; }
       await handleCommand(env, msg);
       return;
