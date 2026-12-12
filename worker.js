@@ -353,6 +353,7 @@ async function handleNewMembers(env, msg) {
 async function handleLeftMember(env, msg) {
   const s = await getSettings(env, msg.chat.id);
   if (s.locks.services || s.locks.notif) await del(env, msg.chat.id, msg.message_id);
+  if (isOn(s, "welcome") && msg.left_chat_member && !msg.left_chat_member.is_bot) await powerFarewell(env, msg.chat.id, msg.left_chat_member);
 }
 
 async function handleCallback(env, cq) {
@@ -1255,6 +1256,20 @@ async function powerWelcome(env, chatId, member) {
   } else {
     await send(env, chatId, card);
   }
+}
+
+async function powerFarewell(env, chatId, member) {
+  const rank = await rankLabel(env, chatId, member.id);
+  const title = (await env.PROT.get(`tr:${chatId}:${member.id}`)) || "عضو";
+  const cnt = Number(await env.PROT.get(`mc:${chatId}:${member.id}`)) || 0;
+  const card =
+    `⌁ ⫷ GOODBYE ⫸ ⌁\n` +
+    `⃝⌁ = NAME ⌁: ${esc(nameOf(member))}\n` +
+    `@⌁ = USERNAME ⌁ @${member.username || member.id}\n` +
+    `⌘⌁ = STATS ⌁ ${rank} .\n` +
+    `⫯⌁ = TITLE ⌁ ${title} .\n` +
+    `🌀⌁ = INTERACTION ⌁ ${cnt} رسالة`;
+  await send(env, chatId, card);
 }
 
 // ---------- المعالج الرئيسي لاوامر البور ----------
