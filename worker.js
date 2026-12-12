@@ -1629,12 +1629,14 @@ async function powerCommands(env, msg, raw) {
     } else await say(`⌔ ${link(t)} عضو عادي — ماعندوش صلاحيات.`);
     return true;
   }
-  if (/^كشف$/.test(raw)) {
-    const t = await resolveTarget(env, msg, "");
-    if (!t) { await say("❌ رد على رسالة العضو."); return true; }
-    const m = await chatMember(env, chatId, t.id);
+  const kshf = raw.match(/^كشف(?:\s+(.+))?$/);
+  if (kshf) {
+    const t = await resolveTarget(env, msg, kshf[1] || "");
+    if (!t) { await say("❌ رد على رسالة العضو أو اكتب معرفه بعد الامر."); return true; }
     const label = await rankLabel(env, chatId, t.id);
-    await say(`⌔ كشف العضو › ${link(t)}\nالايدي: ${t.id}\nالرتبه: ${label}\nالحالة: ${m ? m.status : "مش موجود"}\nمكتوم: ${await env.PROT.get(`m:${chatId}:${t.id}`) ? "نعم" : "لا"}\nمحظور: ${await env.PROT.get(`b:${chatId}:${t.id}`) ? "نعم" : "لا"}`);
+    const pts = Number(await env.PROT.get(`mc:${chatId}:${t.id}`)) || 0;
+    const interK = pts < 5 ? "انت مش بتتفاعل لي" : String(pts);
+    await say(`▽* ايديه: ${t.id}\n▽ معرفه: @${t.username || "مفيش"}\n▽ رتبته: ${label}\n▽ رسائله: ${pts}\n▽ تعديلاته: 0\n▽* تفاعله: ${interK}`);
     return true;
   }
   if (/^تحكم$/.test(raw)) {
