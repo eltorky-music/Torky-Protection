@@ -262,6 +262,7 @@ async function guardMessage(env, msg) {
   const mcKey = `mc:${chatId}:${from.id}`;
   const cur = Number(await env.PROT.get(mcKey)) || 0;
   await env.PROT.put(mcKey, String(cur + 1));
+  if (from.first_name) await env.PROT.put("n:" + from.id, nameOf(from), { expirationTtl: 2592000 });
   const act = (await env.PROT.get(`act:${chatId}`, "json")) || [];
   const i = act.indexOf(from.id);
   if (i >= 0) act.splice(i, 1);
@@ -1810,7 +1811,16 @@ async function powerCommands(env, msg, raw) {
     const counts = [];
     for (const id of act.slice(0, 10)) counts.push([id, Number(await env.PROT.get(`mc:${chatId}:${id}`)) || 0]);
     counts.sort((a, b) => b[1] - a[1]);
-    await say(counts.length ? "🔥 ترند الجروب:" + counts.slice(0, 5).map((c, i) => `\n${i + 1}. <a href="tg://user?id=${c[0]}">${c[0]}</a> — ${c[1]} رسالة`).join("") : "⌔ مفيش نشاط لسه.");
+    const lines = [];
+    for (const c of counts.slice(0, 5)) {
+      let nm = await env.PROT.get("n:" + c[0]);
+      if (!nm) {
+        const tc = await tg(env, "getChat", { chat_id: c[0] });
+        if (tc && tc.ok && tc.result) { nm = nameOf(tc.result); await env.PROT.put("n:" + c[0], nm, { expirationTtl: 2592000 }); }
+      }
+      lines.push(`${lines.length + 1}. <a href="tg://user?id=${c[0]}">${esc(nm || c[0])}</a> — ${c[1]} رسالة`);
+    }
+    await say(lines.length ? "🔥 ترند الجروب:\n" + lines.join("\n") : "⌔ مفيش نشاط لسه.");
     return true;
   }
   if (/^(جهاتي|تعديلاتي)$/.test(raw)) { await say("⌔ لسه مفيش بيانات متسجله عندك."); return true; }
