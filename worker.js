@@ -978,6 +978,7 @@ async function handleCommand(env, msg, expandedRaw) {
       if (!okM) { await send(env, chatId, "❌ مقدرتش اكتم العضو ده — اتأكد من صلاحيات البوت."); return; }
       await send(env, chatId, `🤐 تم كتم ${link(target)}.`);
     } else if (cmd === "فك الكتم") {
+      if (await env.PROT.get("gm:" + target.id)) { await send(env, chatId, "❌ العضو ده عليه كتم عام — الغاء كتم عام الاول (او مسح المكتومين عام)، وإلا هيتكتم تاني عند اول رسالة."); return; }
       const okF = await unmuteUser(env, chatId, target.id);
       if (!okF) { await send(env, chatId, "❌ مقدرتش افك الكتم — اتأكد من صلاحيات البوت."); return; }
       await send(env, chatId, `🔊 اتفك كتم ${link(target)}.`);
@@ -2364,6 +2365,7 @@ async function powerCommands(env, msg, raw) {
       await env.PROT.put(`q:${chatId}:${t.id}`, "1");
       await say(`⌔ العضو › ${link(t)}\n⌔ تم تقييده ✅`);
     } else {
+      if (await env.PROT.get("gm:" + t.id)) { await say("❌ العضو ده عليه كتم عام — الغاء كتم عام الاول، وإلا هيتقيد تاني عند اول رسالة."); return true; }
       await unmuteUser(env, chatId, t.id);
       await env.PROT.delete(`q:${chatId}:${t.id}`);
       await say(`⌔ العضو › ${link(t)}\n⌔ تم الغاء تقييده ✅`);
@@ -2575,14 +2577,16 @@ async function powerCommands(env, msg, raw) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
     const l = await env.PROT.list({ prefix: `m:${chatId}:` });
     if (!l.keys.length) { await say("⌔ مفيش مكتومين في القايمة."); return true; }
-    let okN = 0, keptQ = 0, failN = 0;
+    let okN = 0, keptQ = 0, failN = 0, gmK = 0;
     for (const k of l.keys) {
       const uid = k.name.split(":")[2];
+      if (await env.PROT.get("gm:" + uid)) { gmK++; continue; }
       if (await env.PROT.get(`q:${chatId}:${uid}`)) { await env.PROT.delete(k.name); keptQ++; continue; }
       const ok = await unmuteUser(env, chatId, uid);
       if (ok) okN++; else failN++;
     }
     let t = `⌔ مسح المكتومين: اتفك ${okN} ✅`;
+    if (gmK) t += `\n▽ ${gmK} عليهم كتم عام — السجل المحلي محفوظ، فك العام الاول بـ «الغاء كتم عام» او «مسح المكتومين عام» وإلا هيتكتموا تاني عند اول رسالة`;
     if (keptQ) t += `\n⌔ ${keptQ} عليهم تقييد — اتشالوا من قائمة المكتومين والتقييد شغال زي ما هو`;
     if (failN) t += `\n❌ فشل فك ${failN} — لسه في القايمة، جرب تاني`;
     await say(t);
