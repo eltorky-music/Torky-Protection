@@ -738,10 +738,10 @@ function normalize(t) {
   return (t || "").trim().replace(/^[!/]/, "").replace(/\s+/g, " ");
 }
 
-async function handleCommand(env, msg) {
+async function handleCommand(env, msg, expandedRaw) {
   const chatId = msg.chat.id;
   const from = msg.from;
-  const raw = normalize(msg.text);
+  const raw = expandedRaw || normalize(msg.text);
   const isPrivate = msg.chat.type === "private";
   const isOwner = String(from.id) === String(env.OWNER_ID);
 
@@ -1755,6 +1755,7 @@ const CMD_ALIASES = [
   ["تثبيت", "ث"], ["كشف", "ك"], ["تاك", "تت"], ["غنيلي", "غ"], ["نقاطي", "ن"],
   ["اسالي", "س"], ["لغز", "ل"], ["معاني", "مع"], ["حزوره", "ح"], ["ايدي", "ا"]
 ];
+const BUILTIN_WORDS = new Set(("الاوامر الأوامر اوامر مساعدة help السورس سورس المطور مطور القوانين قوانين الترحيب ايدي الايدي ا معلومات الاعدادات الإعدادات اعدادات قفل فتح فك تفعيل تعطيل ايقاف إيقاف العقاب تعيين حذف منع الغاء إلغاء قائمة قائمه مسح تنظيف تصفير الصمت حظر طرد كتم تحذير تثبيت رفع تنزيل المشرفين المحظورين المكتومين المطورين المالكين م1 م2 م3 م4 م5 م6 ترند نقاطي كت اسالني اسئله سؤال لغز حزوره معاني المختلف مختلف امثله امثال العكس عكس انكليزي انجليزي رياضيات سمايلات ترتيب الاسرع اسرع خمن xo همسه همسة صارحني كشف تقييد الالعاب تاك الجروب الرابط الحمايه الردود تحكم زخرفه احسب معني زواج طلاك لقي تويت رسائلي تفاعلي التفاعل جهاتي تعديلاتي صورتي بايو البايو رتبتي رتبته الرتبه غنيلي البداية جروباتي الجروبات احصائيات الاحصائيات اذاعه غادر تاكيد صمت فحص ترتيب الاوامر الاوامر المضافه صنع بوت حذف البوت وقف صراحة شغل صراحة الغاء اللعبه انهاء اللعبه انهاء اللعبة تاك للكل ضع رتبه ضع لقب").split(" ").concat(CMD_ALIASES.flat()));
 function aliasExpand(t) {
   if (!t) return t;
   const sp = t.indexOf(" ");
@@ -2340,19 +2341,30 @@ async function powerCommands(env, msg, raw) {
   if (/^مسح الصوره$/.test(raw)) { const st = await getSettings(env, chatId); st.welcomePhoto = null; await saveSettings(env, chatId, st); await say("⌔ تم مسح الصوره ✅"); return true; }
 
   // ---- اضف امر / الاوامر المضافه ----
-  const addCmd = raw.match(/^اضف امر (.+)$/);
+  const addCmd = raw.match(/^اضف امر (\S+)(?:\s+(\S+))?$/);
   if (addCmd) {
     if (!need(4)) { await say("❌ الامر ده للمنشئين."); return true; }
     const rep = msg.reply_to_message && msg.reply_to_message.text ? msg.reply_to_message.text : null;
-    if (!rep) { await say("❌ رد على الرساله اللي هتبقى الرد."); return true; }
-    await env.PROT.put(`cmd:${chatId}:${addCmd[1].trim()}`, rep);
-    await say(`⌔ تم اضافه الامر «${addCmd[1].trim()}» ✅`);
+    if (rep && !addCmd[2]) {
+      if (BUILTIN_WORDS.has(addCmd[1])) { await say("❌ الامر ده موجود بالفعل في البوت."); return true; }
+      await env.PROT.put(`cmd:${chatId}:${addCmd[1]}`, rep);
+      await say(`⌔ تم اضافه الامر «${addCmd[1]}» ✅`);
+      return true;
+    }
+    if (!addCmd[2]) { await say("⌔ الاستخدام: «اضف امر الجديد القديم» عشان تحط اختصار لامر موجود، أو رد على رسالة بـ «اضف امر + اسم» لامر نصي."); return true; }
+    const nw = addCmd[1], oldw = addCmd[2];
+    if (BUILTIN_WORDS.has(nw)) { await say("❌ الامر «" + nw + "» موجود بالفعل في البوت."); return true; }
+    if (!BUILTIN_WORDS.has(oldw)) { await say("❌ الامر القديم «" + oldw + "» مش موجود في البوت."); return true; }
+    if (await env.PROT.get(`al:${chatId}:${nw}`) || await env.PROT.get(`cmd:${chatId}:${nw}`)) { await say("❌ الامر «" + nw + "» متسجل قبل كده — امسحه الاول بـ «مسح امر " + nw + "»."); return true; }
+    await env.PROT.put(`al:${chatId}:${nw}`, oldw);
+    await say(`▽ تم وضع الامر الجديد «${nw}» مكان الامر القديم «${oldw}» ✅`);
     return true;
   }
   const delCmd = raw.match(/^مسح امر (.+)$/);
   if (delCmd) {
     if (!need(4)) { await say("❌ الامر ده للمنشئين."); return true; }
     await env.PROT.delete(`cmd:${chatId}:${delCmd[1].trim()}`);
+    await env.PROT.delete(`al:${chatId}:${delCmd[1].trim()}`);
     await say(`⌔ تم مسح الامر ✅`);
     return true;
   }
@@ -2368,6 +2380,8 @@ async function powerCommands(env, msg, raw) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
     const rpText = msg.reply_to_message && msg.reply_to_message.text ? msg.reply_to_message.text : null;
     if (!rpText) { await say("❌ رد على الرساله اللي هتبقى الرد."); return true; }
+    if (BUILTIN_WORDS.has(addRp[1].trim())) { await say("❌ الكلمة دي امر موجود في البوت — اختار كلمة تانية."); return true; }
+    if (await env.PROT.get(`rp:${chatId}:${addRp[1].trim()}`)) { await say("❌ الرد ده متسجل قبل كده."); return true; }
     await env.PROT.put(`rp:${chatId}:${addRp[1].trim()}`, rpText);
     await say(`⌔ تم اضافه الرد «${esc(addRp[1].trim())}» ✅`);
     return true;
@@ -2696,14 +2710,18 @@ async function handleUpdate(env, update, ctx) {
       if (!(await forceSubOk(env, msg))) { await forceSubPrompt(env, msg); return; }
     }
     if (msg.text && msg.chat.type !== "private") {
-      const t = aliasExpand(normalize(msg.text));
+      let t = aliasExpand(normalize(msg.text));
+      const sp0 = t.indexOf(" ");
+      const head0 = sp0 === -1 ? t : t.slice(0, sp0);
+      const custA = await env.PROT.get(`al:${msg.chat.id}:${head0}`);
+      if (custA) t = custA + (sp0 === -1 ? "" : t.slice(sp0));
       if (/^(xo|اكس او|اكس أو|اكسو)$/i.test(t)) { await xoStart(env, msg); return; }
       if (/^همس[هة]$/.test(t)) { await whisperStart(env, msg); return; }
       if (/^صارحني$/.test(t)) { await sarhStart(env, msg); return; }
       if (await powerCommands(env, msg, t)) return;
       if (await gameAnswer(env, msg, t)) return;
       const isCmd = /^(الاوامر|الأوامر|اوامر|مساعدة|help|السورس|سورس|المطور|مطور|القوانين|قوانين|الترحيب|ايدي|الايدي|معلومات|الاعدادات|الإعدادات|اعدادات|قفل|فتح|فك|افتح|تفعيل|ايقاف|إيقاف|العقاب|حد التحذير|تعيين|حذف|منع|الغاء|إلغاء|قائمة|قائمه|مسح|تنظيف|تصفير|الصمت|وضع الصمت|حظر|طرد|كتم|تحذير|تثبيت|رفع|تنزيل|المشرفين|المحظورين|المكتومين|تفعيل|تعطيل|رتبتي|رتبته|المطورين|المالكين)/.test(t);
-      if (isCmd) { await handleCommand(env, msg); return; }
+      if (isCmd) { await handleCommand(env, msg, t); return; }
     } else if (msg.text && msg.chat.type === "private") {
       if (await sarhPrivate(env, msg)) return;
       if (await whisperPrivate(env, msg)) return;
