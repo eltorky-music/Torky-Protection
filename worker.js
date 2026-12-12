@@ -362,7 +362,7 @@ async function handleNewMembers(env, msg) {
   joinMap.set(String(chatId), joins);
   if (!s.captcha && joins.length > 8) {
     s.captcha = true;
-    await saveSettings(env, chatId, s);
+    if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "🚨 تم رصد دخول كثيف للجروب — وضع التحقق (الكابتشا) اتفعل تلقائيًا حمايةً للجروب.");
   }
 
@@ -389,7 +389,7 @@ async function handleNewMembers(env, msg) {
         `👋 أهلاً ${link(member)}!\nعشان تتأكد إنك إنسان، اضغط الزر اللي تحت خلال 5 دقايق وإلا هتتطرد تلقائيًا.`,
         { reply_markup: { inline_keyboard: [[{ text: "اضغط هنا للتحقق ✅", callback_data: "cap:" + member.id }]] } });
       const msgId = r && r.ok && r.result ? r.result.message_id : null;
-      await env.PROT.put(`c:${chatId}:${member.id}`, JSON.stringify({ ts: Date.now(), msgId, b: env.BOT_TAG || "" }), { expirationTtl: 3600 });
+      try { await env.PROT.put(`c:${chatId}:${member.id}`, JSON.stringify({ ts: Date.now(), msgId, b: env.BOT_TAG || "" }), { expirationTtl: 3600 }); } catch (e) {}
     } else if (!s.locks.welcomeOff && isOn(s, "welcome")) {
       if (s.welcome) await send(env, chatId, s.welcome.replace(/\{name\}/g, nameOf(member)).replace(/\{user\}/g, "@" + (member.username || member.id)));
       else await powerWelcome(env, chatId, member);
@@ -445,7 +445,8 @@ async function handleCallback(env, cq) {
     const m = await tg(env, "getChatMember", { chat_id: "@" + FORCE_SUB, user_id: cq.from.id });
     const sub = m && m.ok && m.result && !["left", "kicked"].includes(m.result.status);
     if (sub) {
-      await env.PROT.put(`fs:${cq.from.id}`, "1", { expirationTtl: 3600 });
+      try { await env.PROT.put(`fs:${cq.from.id}`, "1", { expirationTtl: 3600 }); }
+      catch (e) { await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "⌔ التسجيل واقف مؤقتا — جرب الزر تاني بعد شوية", show_alert: true }); return; }
       await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: "تمام ✅ اشتركت، تقدر تستخدم البوت دلوقتي" });
       if (cq.message) await tg(env, "deleteMessage", { chat_id: cq.message.chat.id, message_id: cq.message.message_id });
     } else {
@@ -519,9 +520,14 @@ async function xoStart(env, msg) {
     { reply_markup: { inline_keyboard: [[{ text: "انضم للعبة", callback_data: "xo:j" }]] } });
   const mid = r && r.ok && r.result && r.result.message_id;
   if (!mid) return;
-  await env.PROT.put(xoKey(chatId, mid), JSON.stringify({
-    p1: msg.from, p2: null, board: ["", "", "", "", "", "", "", "", ""], turn: 1, over: ""
-  }), { expirationTtl: 7200 });
+  try {
+    await env.PROT.put(xoKey(chatId, mid), JSON.stringify({
+      p1: msg.from, p2: null, board: ["", "", "", "", "", "", "", "", ""], turn: 1, over: ""
+    }), { expirationTtl: 7200 });
+  } catch (e) {
+    await tg(env, "deleteMessage", { chat_id: chatId, message_id: mid });
+    await send(env, chatId, "⌔ الالعاب مش متاحة مؤقتا — التخزين الداخلي واقف.");
+  }
 }
 async function xoCallback(env, cq) {
   const data = cq.data || "";
@@ -538,7 +544,8 @@ async function xoCallback(env, cq) {
     if (g.p2) { await answer("في لعبة شغالة بالفعل 😅", true); return; }
     if (String(cq.from.id) === String(g.p1.id)) { await answer("انت اللي بدأت التحدي، مستني خصم ينضم 😅", true); return; }
     g.p2 = cq.from;
-    await env.PROT.put(key, JSON.stringify(g), { expirationTtl: 7200 });
+    try { await env.PROT.put(key, JSON.stringify(g), { expirationTtl: 7200 }); }
+    catch (e) { await answer("⌔ اللعبة وقفت مؤقتا — التخزين الداخلي واقف", true); return; }
     await edit(xoGameText(g), xoBoardKb(g));
     await answer("انضميت للعبة ✅ انت ◯");
     return;
@@ -670,7 +677,7 @@ async function gameAnswer(env, msg, t) {
   await env.PROT.delete("gm:" + chatId);
   const pk = `pts:${chatId}:${msg.from.id}`;
   const pts = (Number(await env.PROT.get(pk)) || 0) + 1;
-  await env.PROT.put(pk, String(pts));
+  try { await env.PROT.put(pk, String(pts)); } catch (e) { await send(env, chatId, "⌔ اللعبة وقفت مؤقتا — التخزين الداخلي واقف."); return true; }
   await send(env, chatId, `✅ صح عليك يا ${link(msg.from)}!\n▽ الاجابه: ${esc(g.a[0])}\n▽ نقاطك: ${pts} 🎯`);
   return true;
 }
@@ -749,7 +756,7 @@ async function likeCallback(env, cq) {
   const i = arr.indexOf(cq.from.id);
   const liked = i < 0;
   if (liked) arr.push(cq.from.id); else arr.splice(i, 1);
-  await env.PROT.put(key, JSON.stringify(arr));
+  try { await env.PROT.put(key, JSON.stringify(arr)); } catch (e) {}
   await tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: mid, reply_markup: likeKb(arr.length, target, await likeIcon(env)) });
   await answer(liked ? `احببت البروفايل 💋 (${arr.length})` : `شلت الاعجاب 💔 (${arr.length})`);
 }
@@ -884,53 +891,53 @@ async function handleCommand(env, msg, expandedRaw) {
     if (!key) { await send(env, chatId, `❌ مفيش قفل بالاسم ده. الأقفال المتاحة: ${Object.keys(LOCK_ALIASES).filter((v, i, a) => a.indexOf(v) === i).join("، ")}`); return; }
     const s = await getSettings(env, chatId);
     s.locks[key] = !open;
-    await saveSettings(env, chatId, s);
+    if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, `${open ? "🔓 اتفتح" : "🔒 اتقفل"}: ${LOCK_LABELS[key]}`);
     return;
   }
 
   if (/^(تفعيل التحقق|تشغيل التحقق|قفل التحقق)$/.test(raw)) {
-    const s = await getSettings(env, chatId); s.captcha = true; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.captcha = true; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "✅ التحقق للأعضاء الجدد اتفعل — أي حد يدخل لازم يثبت إنه إنسان خلال 5 دقايق.");
     return;
   }
   if (/^(ايقاف التحقق|إيقاف التحقق|فتح التحقق)$/.test(raw)) {
-    const s = await getSettings(env, chatId); s.captcha = false; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.captcha = false; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "🔓 التحقق للأعضاء الجدد اتقفل.");
     return;
   }
 
   // punishment / warn limit
   if ((m = raw.match(/^العقاب\s+(كتم|حظر)$/))) {
-    const s = await getSettings(env, chatId); s.punishment = m[1] === "حظر" ? "ban" : "mute"; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.punishment = m[1] === "حظر" ? "ban" : "mute"; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, `🎯 عقاب التحذيرات بقى: ${m[1]}`);
     return;
   }
   if ((m = raw.match(/^حد التحذير\s+(\d+)$/)) || (m = raw.match(/^حد التحذيرات\s+(\d+)$/))) {
     const n = Math.min(10, Math.max(1, Number(m[1])));
-    const s = await getSettings(env, chatId); s.warnLimit = n; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.warnLimit = n; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, `⚠️ حد التحذيرات بقى ${n}`);
     return;
   }
 
   // welcome / rules
   if ((m = raw.match(/^تعيين ترحيب\s+([\s\S]+)$/))) {
-    const s = await getSettings(env, chatId); s.welcome = m[1].trim(); await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.welcome = m[1].trim(); if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "✅ الترحيب اتعين. تقدر تستخدم {name} و {user} جوه النص.");
     return;
   }
   if (/^حذف الترحيب$/.test(raw)) {
-    const s = await getSettings(env, chatId); s.welcome = null; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.welcome = null; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "🗑 الترحيب اتحذف.");
     return;
   }
   if ((m = raw.match(/^تعيين قوانين\s+([\s\S]+)$/))) {
-    const s = await getSettings(env, chatId); s.rules = m[1].trim(); await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.rules = m[1].trim(); if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "✅ القوانين اتعينت.");
     return;
   }
   if (/^حذف القوانين$/.test(raw)) {
-    const s = await getSettings(env, chatId); s.rules = null; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.rules = null; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "🗑 القوانين اتحذفت.");
     return;
   }
@@ -941,7 +948,7 @@ async function handleCommand(env, msg, expandedRaw) {
     const s = await getSettings(env, chatId);
     if (!s.badwords.includes(w)) s.badwords.push(w);
     s.locks.badwords = true;
-    await saveSettings(env, chatId, s);
+    if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, `🚫 الكلمة دي اتمنعت وقفل الكلمات اتفعل. عدد الكلمات الممنوعة: ${s.badwords.length}`);
     return;
   }
@@ -949,7 +956,7 @@ async function handleCommand(env, msg, expandedRaw) {
     const w = m[2].trim();
     const s = await getSettings(env, chatId);
     s.badwords = s.badwords.filter((x) => x !== w);
-    await saveSettings(env, chatId, s);
+    if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "✅ اتلغى منع الكلمة.");
     return;
   }
@@ -959,7 +966,7 @@ async function handleCommand(env, msg, expandedRaw) {
     return;
   }
   if (/^مسح الممنوع$/.test(raw)) {
-    const s = await getSettings(env, chatId); s.badwords = []; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.badwords = []; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "🗑 كل الكلمات الممنوعة اتمسحت.");
     return;
   }
@@ -968,14 +975,14 @@ async function handleCommand(env, msg, expandedRaw) {
   if (/^(الصمت|وضع الصمت|تفعيل الصمت)$/.test(raw)) {
     const r = await tg(env, "setChatPermissions", { chat_id: chatId, permissions: MUTE_PERMS, use_independent_chat_permissions: true });
     if (!r || !r.ok) { await send(env, chatId, "❌ تليجرام رفض تفعيل الصمت — اتأكد من صلاحيات البوت."); return; }
-    const s = await getSettings(env, chatId); s.muteAll = true; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.muteAll = true; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "🤫 وضع الصمت اتفعل — محدش يقدر يكتب غير المشرفين.");
     return;
   }
   if (/^(فك الصمت|الغاء الصمت|إلغاء الصمت)$/.test(raw)) {
     const r = await tg(env, "setChatPermissions", { chat_id: chatId, permissions: UNMUTE_PERMS, use_independent_chat_permissions: true });
     if (!r || !r.ok) { await send(env, chatId, "❌ تليجرام رفض فك الصمت — اتأكد من صلاحيات البوت."); return; }
-    const s = await getSettings(env, chatId); s.muteAll = false; await saveSettings(env, chatId, s);
+    const s = await getSettings(env, chatId); s.muteAll = false; if (!(await saveSettings(env, chatId, s))) { await send(env, chatId, "⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return; }
     await send(env, chatId, "🔊 وضع الصمت اتقفل — الكل يقدر يتكلم تاني.");
     return;
   }
@@ -1005,7 +1012,7 @@ async function handleCommand(env, msg, expandedRaw) {
       const kicked = await kickUser(env, chatId, target.id);
       if (!kicked) { await send(env, chatId, "❌ مقدرتش اطرد العضو ده — اتأكد ان البوت معاه صلاحية الحظر."); return; }
       const kc = (Number(await env.PROT.get(`kc:${chatId}:${from.id}`)) || 0) + 1;
-      await env.PROT.put(`kc:${chatId}:${from.id}`, String(kc));
+      try { await env.PROT.put(`kc:${chatId}:${from.id}`, String(kc)); } catch (e) {}
       await send(env, chatId, `▽ المستخدم ← ${link(target)}\n▽ تم طرده من الجروب`, { reply_to_message_id: msg.message_id });
       let creator = null;
       try {
@@ -1044,7 +1051,7 @@ async function handleCommand(env, msg, expandedRaw) {
           await send(env, chatId, okP ? `⛔ ${link(target)} وصل ${s.warnLimit} تحذيرات واتكتم.` : `⚠️ ${link(target)} وصل ${s.warnLimit} تحذيرات — بس تليجرام رفض الكتم، راجع صلاحيات البوت.`);
         }
       } else {
-        await env.PROT.put(key, String(w));
+        try { await env.PROT.put(key, String(w)); } catch (e) { await send(env, chatId, "❌ التحذير مش اتحفظ — التخزين الداخلي واقف مؤقتا."); return; }
         await send(env, chatId, `⚠️ تحذير رقم ${w} من ${s.warnLimit} لـ ${link(target)}.`);
       }
     } else if (cmd === "تحذيرات") {
@@ -1149,7 +1156,7 @@ async function handleMyChatMember(env, upd) {
   if (!chat || (chat.type !== "group" && chat.type !== "supergroup")) return;
   const st = upd.new_chat_member && upd.new_chat_member.status;
   if (st === "member" || st === "administrator") {
-    await env.PROT.put("g:" + chat.id, chat.title || "جروب");
+    try { await env.PROT.put("g:" + chat.id, chat.title || "جروب"); } catch (e) {}
     await send(env, chat.id,
       `🛡 <b>${SOURCE_NAME}</b> اشتغل!\n\nلو لسه مادتنيش كل صلاحيات الأدمن (حذف الرسائل + حظر الأعضاء + التثبيت)، اعملها دلوقتي عشان أقدر أحمي الجروب صح.\nابعت «الاوامر» في أي وقت تشوف كل اللي أقدر أعمله.`);
   } else if (st === "kicked" || st === "left") {
@@ -1207,6 +1214,12 @@ async function installTenant(env, uid, chatId, token) {
     await sendKB(env, chatId, "⌔ المصنع محتاج اعداد الويبهوك سيكريت الاول — جرب بعدين.", CANCEL_KB);
     return;
   }
+  try {
+    await env.PROT.put("t:" + bot.id, JSON.stringify({ token, owner: uid, username: bot.username || "", ts: Date.now() }));
+  } catch (e) {
+    await sendKB(env, chatId, "⌔ تنصيب البوتات مش متاح مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية. بوتك زي ما هو، مفيش اي تغيير اتعمل فيه.", CANCEL_KB);
+    return;
+  }
   let wh = null;
   try {
     wh = await (await fetch(
@@ -1217,12 +1230,19 @@ async function installTenant(env, uid, chatId, token) {
     )).json();
   } catch (e) {}
   if (!wh || !wh.ok) {
+    try { await env.PROT.delete("t:" + bot.id); } catch (e) {}
     await sendKB(env, chatId, "⌔ حصل خطأ أثناء التنصيب — جرب تاني كمان شوية.", CANCEL_KB);
     return;
   }
-  await env.PROT.put("t:" + bot.id, JSON.stringify({ token, owner: uid, username: bot.username || "", ts: Date.now() }));
-  await env.PROT.put("u:" + uid, String(bot.id));
-  await env.PROT.delete("st:" + uid);
+  try {
+    await env.PROT.put("u:" + uid, String(bot.id));
+    await env.PROT.delete("st:" + uid);
+  } catch (e) {
+    try { await env.PROT.delete("t:" + bot.id); } catch (e) {}
+    try { await fetch(API(token, "deleteWebhook"), { method: "POST" }); } catch (e) {}
+    await sendKB(env, chatId, "⌔ التنصيب ما تمش — التخزين الداخلي واقف مؤقتا. بوتك رجع زي ما كان بالظبط، جرب تاني بعد شوية.", CANCEL_KB);
+    return;
+  }
   await sendKB(env, chatId,
     `✅ تم تنصيب بوتك بنجاح: @${bot.username}\n\n` +
     `شغّله في جروبك كده:\n` +
@@ -1270,7 +1290,8 @@ async function factoryMessage(env, msg) {
         `⌔ عندك بوت متنصب بالفعل${t && t.username ? " (@" + t.username + ")" : ""} — احذفه الأول من زرار «⌔ حذف البوت».`);
       return;
     }
-    await env.PROT.put("st:" + uid, "await_token", { expirationTtl: 900 });
+    try { await env.PROT.put("st:" + uid, "await_token", { expirationTtl: 900 }); }
+    catch (e) { await sendKB(env, chatId, "⌔ تنصيب البوتات مش متاح مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return; }
     await sendKB(env, chatId, "⌔ ارسل توكن بوتك الان", CANCEL_KB);
     return;
   }
@@ -1323,7 +1344,7 @@ async function levelOf(env, chatId, userId) {
   const d = await env.PROT.get("d:" + userId);
   let l = d ? (LV[d] || 0) : 0;
   let g = await env.PROT.get(`r:${chatId}:${userId}`);
-  if (g && OLD_RANK_MAP[g]) { g = OLD_RANK_MAP[g]; await env.PROT.put(`r:${chatId}:${userId}`, g); }
+  if (g && OLD_RANK_MAP[g]) { g = OLD_RANK_MAP[g]; try { await env.PROT.put(`r:${chatId}:${userId}`, g); } catch (e) {} }
   if (g && (LV[g] || 0) > l) l = LV[g];
   return l;
 }
@@ -1956,7 +1977,8 @@ async function rpFlow(env, msg) {
     if (!t) { await send(env, chatId, "❌ ابعت اسم الرد نص.", { reply_markup: RP_CANCEL_KB }); return true; }
     if (BUILTIN_WORDS.has(t)) { await send(env, chatId, "❌ الكلمة دي امر موجود في البوت — اختار كلمة تانية.", { reply_markup: RP_CANCEL_KB }); return true; }
     if (await env.PROT.get(`rp:${chatId}:${t}`)) { await send(env, chatId, "❌ الرد ده متسجل قبل كده — اختار اسم تاني.", { reply_markup: RP_CANCEL_KB }); return true; }
-    await env.PROT.put(key, JSON.stringify({ step: "reply", name: t }), { expirationTtl: 300 });
+    try { await env.PROT.put(key, JSON.stringify({ step: "reply", name: t }), { expirationTtl: 300 }); }
+    catch (e) { await send(env, chatId, "⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await send(env, chatId, RP_ASK_CONTENT, { reply_markup: RP_CANCEL_KB });
     return true;
   }
@@ -2045,7 +2067,7 @@ async function powerCommands(env, msg, raw) {
       if (!t) { await say("❌ رد على رسالة العضو."); return true; }
       const key = `r:${chatId}:${t.id}`;
       if (demote) { await env.PROT.delete(key); await say(`⌔ العضو › ${link(t)}\n⌔ تم تنزيله من ${RAR[rank]} ✅`); }
-      else { await env.PROT.put(key, rank); await say(`⌔ العضو › ${link(t)}\n⌔ تم رفعه ${RAR[rank]} ✅`); }
+      else { try { await env.PROT.put(key, rank); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; } await say(`⌔ العضو › ${link(t)}\n⌔ تم رفعه ${RAR[rank]} ✅`); }
       return true;
     }
   }
@@ -2056,7 +2078,7 @@ async function powerCommands(env, msg, raw) {
       const t = await resolveTarget(env, msg, args2(raw));
       if (!t) { await say("❌ رد على رسالة العضو."); return true; }
       if (/^تنزيل/.test(raw)) { await env.PROT.delete("d:" + t.id); await say(`⌔ العضو › ${link(t)}\n⌔ تم تنزيله من ${RAR[rank]} ✅`); }
-      else { await env.PROT.put("d:" + t.id, rank); await say(`⌔ العضو › ${link(t)}\n⌔ تم رفعه ${RAR[rank]} ✅`); }
+      else { try { await env.PROT.put("d:" + t.id, rank); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; } await say(`⌔ العضو › ${link(t)}\n⌔ تم رفعه ${RAR[rank]} ✅`); }
       return true;
     }
   }
@@ -2106,7 +2128,7 @@ async function powerCommands(env, msg, raw) {
     const t = await resolveTarget(env, msg, "");
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     const key = `f:${chatId}:${kind}:${t.id}`;
-    if (fr) { await env.PROT.put(key, "1"); await say(`⌔ العضو › ${link(t)}\n⌔ تم رفعه ${kind} 🤡✅`); }
+    if (fr) { try { await env.PROT.put(key, "1"); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; } await say(`⌔ العضو › ${link(t)}\n⌔ تم رفعه ${kind} 🤡✅`); }
     else { await env.PROT.delete(key); await say(`⌔ العضو › ${link(t)}\n⌔ تم تنزيله من ${kind} ✅`); }
     return true;
   }
@@ -2123,7 +2145,7 @@ async function powerCommands(env, msg, raw) {
     if (!env.IS_FACTORY || String(from.id) !== String(await effOwner(env))) { await say("❌ الامر ده لمالك السورس بس."); return true; }
     const emo = setLike[1].trim();
     if (!/^\p{Extended_Pictographic}(\uFE0F)?(\u200D\p{Extended_Pictographic}(\uFE0F)?)*$/u.test(emo)) { await say("❌ ابعت ايموجي عادي بس بعد الامر، مثال: تعيين لايك ايدي 💋"); return true; }
-    await env.PROT.put("likeicon", emo);
+    try { await env.PROT.put("likeicon", emo); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await say(`▽ تم وضع اللايك ايدي ( ${emo} )`);
     return true;
   }
@@ -2181,11 +2203,11 @@ async function powerCommands(env, msg, raw) {
     const cur = Number(await env.PROT.get(key)) || 0;
     const n = Number(sell[1]);
     if (n > cur) { await say(`⌔ ماعندكش ${n} نقطة — رصيدك: ${cur}`); return true; }
-    await env.PROT.put(key, String(cur - n));
+    try { await env.PROT.put(key, String(cur - n)); } catch (e) {}
     await say(`⌔ تم بيع ${n} نقطة ✅ رصيدك دلوقتي: ${cur - n}`);
     return true;
   }
-  if (/^مسح نقاطي$/.test(raw)) { await env.PROT.put(`mc:${chatId}:${from.id}`, "0"); await say("⌔ تم مسح نقاطك ✅"); return true; }
+  if (/^مسح نقاطي$/.test(raw)) { try { await env.PROT.put(`mc:${chatId}:${from.id}`, "0"); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; } await say("⌔ تم مسح نقاطك ✅"); return true; }
   const msNg = raw.match(/^مسح (نقاطه|رسائله)$/);
   if (msNg) {
     if (!need(5)) { await say("❌ الامر ده للمنشئ الاساسي."); return true; }
@@ -2238,7 +2260,7 @@ async function powerCommands(env, msg, raw) {
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     const key = `mar:${chatId}:${from.id}`;
     if (raw === "زواج") {
-      await env.PROT.put(key, String(t.id));
+      try { await env.PROT.put(key, String(t.id)); } catch (e) {}
       await say(`💍 مبروك! ${link(from)} و ${link(t)} بقوا متجوزين ❤️`);
     } else {
       await env.PROT.delete(key);
@@ -2286,7 +2308,7 @@ async function powerCommands(env, msg, raw) {
       let nm = await env.PROT.get("n:" + c[0]);
       if (!nm) {
         const tc = await tg(env, "getChat", { chat_id: c[0] });
-        if (tc && tc.ok && tc.result) { nm = nameOf(tc.result); await env.PROT.put("n:" + c[0], nm, { expirationTtl: 2592000 }); }
+        if (tc && tc.ok && tc.result) { nm = nameOf(tc.result); try { await env.PROT.put("n:" + c[0], nm, { expirationTtl: 2592000 }); } catch (e) {} }
       }
       lines.push(`${lines.length + 1}. <a href="tg://user?id=${c[0]}">${esc(nm || "عضو بدون اسم")}</a> — ${c[1]} رسالة`);
     }
@@ -2365,7 +2387,7 @@ async function powerCommands(env, msg, raw) {
   if (/^تفعيل$/.test(raw)) {
     if (!need(2) && !(await isAdmin(env, chatId, from.id))) { await say("❌ الامر ده للادمنيه وفوق."); return true; }
     const g = await env.PROT.get("g:" + chatId);
-    await env.PROT.put("g:" + chatId, msg.chat.title || "جروب");
+    try { await env.PROT.put("g:" + chatId, msg.chat.title || "جروب"); } catch (e) {}
     await say(g ? "⌔ الجروبه مفعله بالفعل ✅" : "⌔ تم تفعيل الجروبه ✅\nابعت «الاوامر» تشوف كل الأوامر.");
     return true;
   }
@@ -2417,8 +2439,10 @@ async function powerCommands(env, msg, raw) {
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     if (raw === "تقييد") {
       if (await rankProtected(env, chatId, from.id, t.id)) { await say("❌ مينفعش تنفذ الامر ده على حد في نفس رتبتك او اعلى."); return true; }
-      await muteUser(env, chatId, t.id);
-      await env.PROT.put(`q:${chatId}:${t.id}`, "1");
+      const okR = await muteUser(env, chatId, t.id);
+      if (okR === "blocked") { await say("❌ التسجيل الداخلي مش متاح دلوقتي — الامر مش اتنفذ عشان ميبقاش فيه قيد غير متتبع. جرب تاني بعد ما الخدمة ترجع."); return true; }
+      if (!okR) { await say("❌ مقدرتش اقيد العضو ده — اتأكد من صلاحيات البوت."); return true; }
+      try { await env.PROT.put(`q:${chatId}:${t.id}`, "1"); } catch (e) {}
       await say(`⌔ العضو › ${link(t)}\n⌔ تم تقييده ✅`);
     } else {
       if (await env.PROT.get("gm:" + t.id)) { await say("❌ العضو ده عليه كتم عام — الغاء كتم عام الاول، وإلا هيتقيد تاني عند اول رسالة."); return true; }
@@ -2470,7 +2494,7 @@ async function powerCommands(env, msg, raw) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
     const t = await resolveTarget(env, msg, "");
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
-    await env.PROT.put(`tr:${chatId}:${t.id}`, dr[1].trim());
+    try { await env.PROT.put(`tr:${chatId}:${t.id}`, dr[1].trim()); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await say(`⌔ العضو › ${link(t)}\n⌔ رتبته بقت: ${dr[1].trim()} ✅`);
     return true;
   }
@@ -2487,7 +2511,7 @@ async function powerCommands(env, msg, raw) {
     return true;
   }
   const chRd = raw.match(/^تغيير رد (مطور|مالك|منشئ اساسي|منشئ|مدير|ادمن|مميز|عضو) (.+)$/);
-  if (chRd) { await env.PROT.put(`rr:${chatId}:${chRd[1]}`, chRd[2].trim()); await say(`⌔ تم تغيير رد ${chRd[1]} ✅`); return true; }
+  if (chRd) { try { await env.PROT.put(`rr:${chatId}:${chRd[1]}`, chRd[2].trim()); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; } await say(`⌔ تم تغيير رد ${chRd[1]} ✅`); return true; }
   const msRd = raw.match(/^مسح رد (مطور|مالك|منشئ اساسي|منشئ|مدير|ادمن|مميز|عضو)$/);
   if (msRd) { await env.PROT.delete(`rr:${chatId}:${msRd[1]}`); await say(`⌔ تم مسح رد ${msRd[1]} ✅`); return true; }
   const dlqb = raw.match(/^ضع لقب (.+)$/);
@@ -2497,7 +2521,7 @@ async function powerCommands(env, msg, raw) {
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     const r = await tg(env, "setChatAdministratorCustomTitle", { chat_id: chatId, user_id: t.id, custom_title: dlqb[1].trim().slice(0, 16) });
     if (r && r.ok) await say(`⌔ تم: لقبه بقى ${dlqb[1].trim()} ✅`);
-    else { await env.PROT.put(`tr:${chatId}:${t.id}`, dlqb[1].trim()); await say(`⌔ تم حفظ اللقب: ${dlqb[1].trim()} ✅`); }
+    else { try { await env.PROT.put(`tr:${chatId}:${t.id}`, dlqb[1].trim()); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; } await say(`⌔ تم حفظ اللقب: ${dlqb[1].trim()} ✅`); }
     return true;
   }
 
@@ -2517,11 +2541,11 @@ async function powerCommands(env, msg, raw) {
       if (!ph) { await say("❌ رد على الصوره."); return true; }
       const r = await tg(env, "setChatPhoto", { chat_id: chatId, photo: ph });
       await say(r && r.ok ? "⌔ تم تغيير صوره الجروب ✅" : "❌ مقدرتش — البوت محتاج صلاحية تغيير معلومات الجروب.");
-    } else if (d3[1] === "قوانين") { st.rules = d3[2] || ""; await saveSettings(env, chatId, st); await say("⌔ تم حفظ القوانين ✅"); }
+    } else if (d3[1] === "قوانين") { st.rules = d3[2] || ""; if (!(await saveSettings(env, chatId, st))) { await say("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; } await say("⌔ تم حفظ القوانين ✅"); }
     else if (d3[1] === "وصف") {
       const r = await tg(env, "setChatDescription", { chat_id: chatId, description: d3[2] || "" });
       await say(r && r.ok ? "⌔ تم تغيير الوصف ✅" : "❌ مقدرتش — البوت محتاج صلاحية تغيير معلومات الجروب.");
-    } else if (d3[1] === "ترحيب") { st.welcome = d3[2] || ""; await saveSettings(env, chatId, st); await say("⌔ تم حفظ الترحيب ✅"); }
+    } else if (d3[1] === "ترحيب") { st.welcome = d3[2] || ""; if (!(await saveSettings(env, chatId, st))) { await say("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; } await say("⌔ تم حفظ الترحيب ✅"); }
     return true;
   }
 
@@ -2532,7 +2556,7 @@ async function powerCommands(env, msg, raw) {
     const st = await getSettings(env, chatId);
     st.toggles = st.toggles || {};
     st.toggles[TOGGLE_BY_LABEL[tgl[2]]] = tgl[1] === "تفعيل";
-    await saveSettings(env, chatId, st);
+    if (!(await saveSettings(env, chatId, st))) { await say("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; }
     await say(`⌔ تم ${tgl[1]} ${tgl[2]} ✅`);
     return true;
   }
@@ -2554,9 +2578,9 @@ async function powerCommands(env, msg, raw) {
     await del(env, chatId, msg.message_id);
     return true;
   }
-  if (/^مسح القوانين$/.test(raw)) { const st = await getSettings(env, chatId); st.rules = null; await saveSettings(env, chatId, st); await say("⌔ تم مسح القوانين ✅"); return true; }
+  if (/^مسح القوانين$/.test(raw)) { const st = await getSettings(env, chatId); st.rules = null; if (!(await saveSettings(env, chatId, st))) { await say("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; } await say("⌔ تم مسح القوانين ✅"); return true; }
   if (/^مسح الرابط$/.test(raw)) { await say("⌔ تم ✅"); return true; }
-  if (/^مسح الصوره$/.test(raw)) { const st = await getSettings(env, chatId); st.welcomePhoto = null; await saveSettings(env, chatId, st); await say("⌔ تم مسح الصوره ✅"); return true; }
+  if (/^مسح الصوره$/.test(raw)) { const st = await getSettings(env, chatId); st.welcomePhoto = null; if (!(await saveSettings(env, chatId, st))) { await say("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; } await say("⌔ تم مسح الصوره ✅"); return true; }
 
   // ---- اضف امر / الاوامر المضافه ----
   const addCmd = raw.match(/^اضف امر (\S+)(?:\s+(\S+))?$/);
@@ -2565,7 +2589,7 @@ async function powerCommands(env, msg, raw) {
     const rep = msg.reply_to_message && msg.reply_to_message.text ? msg.reply_to_message.text : null;
     if (rep && !addCmd[2]) {
       if (BUILTIN_WORDS.has(addCmd[1])) { await say("❌ الامر ده موجود بالفعل في البوت."); return true; }
-      await env.PROT.put(`cmd:${chatId}:${addCmd[1]}`, rep);
+      try { await env.PROT.put(`cmd:${chatId}:${addCmd[1]}`, rep); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
       await say(`⌔ تم اضافه الامر «${addCmd[1]}» ✅`);
       return true;
     }
@@ -2574,7 +2598,7 @@ async function powerCommands(env, msg, raw) {
     if (BUILTIN_WORDS.has(nw)) { await say("❌ الامر «" + nw + "» موجود بالفعل في البوت."); return true; }
     if (!BUILTIN_WORDS.has(oldw)) { await say("❌ الامر القديم «" + oldw + "» مش موجود في البوت."); return true; }
     if (await env.PROT.get(`al:${chatId}:${nw}`) || await env.PROT.get(`cmd:${chatId}:${nw}`)) { await say("❌ الامر «" + nw + "» متسجل قبل كده — امسحه الاول بـ «مسح امر " + nw + "»."); return true; }
-    await env.PROT.put(`al:${chatId}:${nw}`, oldw);
+    try { await env.PROT.put(`al:${chatId}:${nw}`, oldw); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await say(`▽ تم وضع الامر الجديد «${nw}» مكان الامر القديم «${oldw}» ✅`);
     return true;
   }
@@ -2597,7 +2621,7 @@ async function powerCommands(env, msg, raw) {
   if (addRp) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
     if (!addRp[1]) {
-      await env.PROT.put(`rpf:${chatId}:${from.id}`, JSON.stringify({ step: "name" }), { expirationTtl: 300 });
+      try { await env.PROT.put(`rpf:${chatId}:${from.id}`, JSON.stringify({ step: "name" }), { expirationTtl: 300 }); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
       await say(RP_ASK_NAME, { reply_markup: RP_CANCEL_KB });
       return true;
     }
@@ -2605,7 +2629,7 @@ async function powerCommands(env, msg, raw) {
     if (!rpText) { await say("❌ رد على الرساله اللي هتبقى الرد."); return true; }
     if (BUILTIN_WORDS.has(addRp[1].trim())) { await say("❌ الكلمة دي امر موجود في البوت — اختار كلمة تانية."); return true; }
     if (await env.PROT.get(`rp:${chatId}:${addRp[1].trim()}`)) { await say("❌ الرد ده متسجل قبل كده."); return true; }
-    await env.PROT.put(`rp:${chatId}:${addRp[1].trim()}`, rpText);
+    try { await env.PROT.put(`rp:${chatId}:${addRp[1].trim()}`, rpText); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await say(`⌔ تم اضافه الرد «${esc(addRp[1].trim())}» ✅`);
     return true;
   }
@@ -2613,7 +2637,7 @@ async function powerCommands(env, msg, raw) {
   if (delRp) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
     if (!delRp[1]) {
-      await env.PROT.put(`rpf:${chatId}:${from.id}`, JSON.stringify({ step: "delname" }), { expirationTtl: 300 });
+      try { await env.PROT.put(`rpf:${chatId}:${from.id}`, JSON.stringify({ step: "delname" }), { expirationTtl: 300 }); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
       await say("▽ ارسل الان اسم الرد لحذفه من الردود", { reply_markup: RP_CANCEL_KB });
       return true;
     }
@@ -2628,7 +2652,7 @@ async function powerCommands(env, msg, raw) {
   }
 
   // ---- مسح رسائلي / تعديلاتي / المكتومين / غنيلي ----
-  if (/^مسح رسائلي$/.test(raw)) { await env.PROT.put(`mc:${chatId}:${from.id}`, "0"); await say("⌔ تم مسح رسائلك ✅"); return true; }
+  if (/^مسح رسائلي$/.test(raw)) { try { await env.PROT.put(`mc:${chatId}:${from.id}`, "0"); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; } await say("⌔ تم مسح رسائلك ✅"); return true; }
   if (/^مسح تعديلاتي$/.test(raw)) { await say("⌔ تم مسح تعديلاتك ✅"); return true; }
   if (/^مسح المكتومين$/.test(raw)) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
@@ -2654,7 +2678,7 @@ async function powerCommands(env, msg, raw) {
     const l = await env.PROT.list({ prefix: `b:${chatId}:` });
     if (!l.keys.length) { await say("⌔ مفيش محظورين في القايمة."); return true; }
     const ids = l.keys.map((k) => k.name.split(":")[2]);
-    await env.PROT.put(`bcf:${chatId}:${from.id}`, JSON.stringify({ kind: "lbc", ids }), { expirationTtl: 300 });
+    try { await env.PROT.put(`bcf:${chatId}:${from.id}`, JSON.stringify({ kind: "lbc", ids }), { expirationTtl: 300 }); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await say(`⌔ في الجروب ${ids.length} محظور. التأكيد هيفك حظرهم كلهم — هيقدروا يرجعوا لو معاهم دعوة.\n▽ اكتب «تأكيد» للمتابعة او «الغاء» للالغاء.`);
     return true;
   }
@@ -2667,13 +2691,13 @@ async function powerCommands(env, msg, raw) {
   // ---- بوتات / فحص / محذوفين ----
   if (/^قفل البوتات( بالطرد)?$/.test(raw)) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
-    const st = await getSettings(env, chatId); st.locks.bots = true; await saveSettings(env, chatId, st);
+    const st = await getSettings(env, chatId); st.locks.bots = true; if (!(await saveSettings(env, chatId, st))) { await say("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; }
     await say("⌔ تم قفل البوتات بالطرد ✅");
     return true;
   }
   if (/^فتح البوتات$/.test(raw)) {
     if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
-    const st = await getSettings(env, chatId); st.locks.bots = false; await saveSettings(env, chatId, st);
+    const st = await getSettings(env, chatId); st.locks.bots = false; if (!(await saveSettings(env, chatId, st))) { await say("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; }
     await say("⌔ تم فتح البوتات ✅");
     return true;
   }
@@ -2682,7 +2706,7 @@ async function powerCommands(env, msg, raw) {
   const idTpl = raw.match(/^(تغيير الايدي|تعيين الايدي) (.+)$/);
   if (idTpl) {
     if (!need(4)) { await say("❌ الامر ده للمنشئين."); return true; }
-    await env.PROT.put(`idtpl:${chatId}`, idTpl[2]);
+    try { await env.PROT.put(`idtpl:${chatId}`, idTpl[2]); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await say("⌔ تم تغيير الايدي ✅\n▽ المتغيرات: {name} {user} {id} {rank} {points} {bio} {warns}");
     return true;
   }
@@ -2724,7 +2748,7 @@ async function powerCommands(env, msg, raw) {
       q = `▽ ${pick[0]}`;
       ans = String(pick[1]).split("/");
     }
-    await env.PROT.put("gm:" + chatId, JSON.stringify({ a: ans }), { expirationTtl: 600 });
+    try { await env.PROT.put("gm:" + chatId, JSON.stringify({ a: ans }), { expirationTtl: 600 }); } catch (e) { await say("⌔ الخدمة مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await say(`⌔ ${q}\n▽ اول واحد يجاوب صح ياخد نقطه 🎯`);
     return true;
   }
@@ -2746,7 +2770,7 @@ async function powerCommands(env, msg, raw) {
     const key = `g${kind}:${chatId}`;
     const arr = (await env.PROT.get(key, "json")) || [];
     arr.push({ q: addQ[2], a: addQ[3] });
-    await env.PROT.put(key, JSON.stringify(arr));
+    try { await env.PROT.put(key, JSON.stringify(arr)); } catch (e) {}
     await say(`⌔ تم الاضافه ✅ (عدد ${arr.length})`);
     return true;
   }
@@ -2877,7 +2901,7 @@ async function powerCommands(env, msg, raw) {
     if (!ph) { await say("❌ رد على الصوره."); return true; }
     const st = await getSettings(env, chatId);
     st.welcomePhoto = ph;
-    await saveSettings(env, chatId, st);
+    if (!(await saveSettings(env, chatId, st))) { await say("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; }
     await say("⌔ تم تعيين صوره الترحيب ✅");
     return true;
   }
@@ -2975,7 +2999,7 @@ async function powerCallback(env, cq) {
     const s = await getSettings(env, chatId);
     s.toggles = s.toggles || {};
     s.toggles[tgM[2]] = tgM[1] === "on";
-    await saveSettings(env, chatId, s);
+    if (!(await saveSettings(env, chatId, s))) { await answer("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; }
     await answer(`⌔ تم ${tgM[1] === "on" ? "تفعيل" : "تعطيل"} ${lbl ? lbl[1] : tgM[2]} ✅`);
     return true;
   }
@@ -2983,7 +3007,7 @@ async function powerCallback(env, cq) {
   if (lkM) {
     const s = await getSettings(env, chatId);
     s.locks[lkM[2]] = lkM[1] === "on";
-    await saveSettings(env, chatId, s);
+    if (!(await saveSettings(env, chatId, s))) { await answer("⌔ التغيير مش اتحفظ — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية."); return true; }
     await answer(`⌔ تم ${lkM[1] === "on" ? "قفل" : "فتح"} ${LOCK_LABELS[lkM[2]] || lkM[2]} ✅`);
     return true;
   }
@@ -3097,7 +3121,7 @@ export default {
       const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
       if (secret !== WEBHOOK_SECRET) return new Response("forbidden", { status: 403 });
       const fenv = {
-        BOT_TOKEN: env.BOT_TOKEN, PROT: env.PROT,
+        BOT_TOKEN: env.BOT_TOKEN, PROT: env.PROT, WEBHOOK_SECRET: env.WEBHOOK_SECRET || "",
         OWNER_ID: DEFAULT_OWNER_ID, ORIGIN: url.origin,
         IS_FACTORY: true, BOT_TAG: ""
       };
