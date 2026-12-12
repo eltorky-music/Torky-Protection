@@ -215,6 +215,8 @@ async function resolveTarget(env, msg, args) {
   const un = a.replace(/^@/, "");
   const r = await tg(env, "getChat", { chat_id: "@" + un });
   if (r && r.ok && r.result && r.result.id) return { id: r.result.id, first_name: r.result.first_name || un, username: un };
+  const kv = await env.PROT.get("u:" + un.toLowerCase());
+  if (kv) return { id: Number(kv), first_name: un, username: un };
   return null;
 }
 
@@ -2209,6 +2211,7 @@ async function handleUpdate(env, update, ctx) {
     if (!msg || !msg.chat) return;
     if (msg.new_chat_members) { await handleNewMembers(env, msg); return; }
     if (msg.left_chat_member) { await handleLeftMember(env, msg); return; }
+    if (msg.chat.type !== "private" && msg.from && msg.from.username) { await env.PROT.put("u:" + msg.from.username.toLowerCase(), String(msg.from.id), { expirationTtl: 2592000 }); }
     if (msg.chat.type !== "private" && msg.from) {
       if (!(await forceSubOk(env, msg))) { await forceSubPrompt(env, msg); return; }
     }
