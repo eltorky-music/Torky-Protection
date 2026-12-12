@@ -938,9 +938,10 @@ async function handleCommand(env, msg, expandedRaw) {
   }
 
   // moderation (target-based)
-  const modMatch = raw.match(/^(حظر|فك الحظر|طرد|كتم|فك الكتم|تحذيرات|تحذير|تصفير تحذيرات|فك التحذيرات)(?:\s+(.*))?$/);
+  const modMatch = raw.match(/^(حظر|فك الحظر|طرد|كتم|فك الكتم|الغاء الكتم|إلغاء الكتم|مسح الكتم|تحذيرات|تحذير|تصفير تحذيرات|فك التحذيرات)(?:\s+(.*))?$/);
   if (modMatch) {
-    const cmd = modMatch[1];
+    let cmd = modMatch[1];
+    if (cmd === "الغاء الكتم" || cmd === "إلغاء الكتم" || cmd === "مسح الكتم") cmd = "فك الكتم";
     const target = await resolveTarget(env, msg, modMatch[2] || "");
     if (!target) { await send(env, chatId, "❌ رد على رسالة العضو أو اكتب معرفه/ايديه بعد الأمر."); return; }
     if (String(target.id) === String(env.OWNER_ID)) { await send(env, chatId, "❌ مينفعش تنفذ الأمر ده على مالك البوت."); return; }
@@ -2744,9 +2745,10 @@ async function powerCommands(env, msg, raw) {
     await say("⌔ تم حظر الجروب والمغادره ✅");
     return true;
   }
-  if (/^(حظر عام|الغاء حظر عام|كتم عام|الغاء كتم عام|فك الكتم العام)(?:\s+(.*))?$/.test(raw)) {
+  if (/^(حظر عام|الغاء حظر عام|إلغاء حظر عام|كتم عام|الغاء كتم عام|إلغاء كتم عام|فك الكتم العام|مسح الكتم العام|الغاء الكتم العام|إلغاء الكتم العام)(?:\s+(.*))?$/.test(raw)) {
     if (lvl < 7) { await say("❌ الامر ده للمطورين."); return true; }
-    const cmdG = raw.match(/^(حظر عام|الغاء حظر عام|كتم عام|الغاء كتم عام|فك الكتم العام)/)[1].replace(/^فك الكتم العام$/, "الغاء كتم عام");
+    let cmdG = raw.match(/^(حظر عام|(?:الغاء|إلغاء) حظر عام|كتم عام|(?:الغاء|إلغاء) كتم عام|(?:فك|مسح|الغاء|إلغاء) الكتم العام)/)[1];
+    if (cmdG !== "كتم عام" && cmdG !== "حظر عام") cmdG = cmdG.includes("حظر") ? "الغاء حظر عام" : "الغاء كتم عام";
     const t = await resolveTarget(env, msg, raw.replace(/^(حظر عام|الغاء حظر عام|كتم عام|الغاء كتم عام|فك الكتم العام)\s*/, ""));
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     if (rankGuardCommands(cmdG) && (await rankProtected(env, chatId, from.id, t.id))) { await say("❌ مينفعش تنفذ الامر ده على حد في نفس رتبتك او اعلى."); return true; }
