@@ -1818,7 +1818,7 @@ async function powerCommands(env, msg, raw) {
         const tc = await tg(env, "getChat", { chat_id: c[0] });
         if (tc && tc.ok && tc.result) { nm = nameOf(tc.result); await env.PROT.put("n:" + c[0], nm, { expirationTtl: 2592000 }); }
       }
-      lines.push(`${lines.length + 1}. <a href="tg://user?id=${c[0]}">${esc(nm || c[0])}</a> — ${c[1]} رسالة`);
+      lines.push(`${lines.length + 1}. <a href="tg://user?id=${c[0]}">${esc(nm || "عضو بدون اسم")}</a> — ${c[1]} رسالة`);
     }
     await say(lines.length ? "🔥 ترند الجروب:\n" + lines.join("\n") : "⌔ مفيش نشاط لسه.");
     return true;
