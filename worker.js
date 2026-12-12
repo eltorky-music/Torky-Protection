@@ -1907,6 +1907,29 @@ async function rpFlow(env, msg) {
   return true;
 }
 
+async function bulkClear(env, chatId, pend) {
+  let lifted = 0, kept = 0, failed = 0;
+  for (const id of pend.ids) {
+    if (pend.kind === "gmc") {
+      if (await env.PROT.get(`m:${chatId}:${id}`) || await env.PROT.get(`q:${chatId}:${id}`)) { await env.PROT.delete("gm:" + id); kept++; continue; }
+      const ok = await unmuteUser(env, chatId, id);
+      if (ok) { await env.PROT.delete("gm:" + id); lifted++; } else failed++;
+    } else if (pend.kind === "gbc") {
+      if (await env.PROT.get(`b:${chatId}:${id}`)) { await env.PROT.delete("gb:" + id); kept++; continue; }
+      const ok = await unbanUser(env, chatId, id);
+      if (ok) { await env.PROT.delete("gb:" + id); lifted++; } else failed++;
+    } else {
+      const ok = await unbanUser(env, chatId, id);
+      if (ok) lifted++; else failed++;
+    }
+  }
+  const title = pend.kind === "gmc" ? "المكتومين عام" : pend.kind === "gbc" ? "المحظورين عام" : "المحظورين";
+  let t = `⌔ مسح ${title}: اتفك ${lifted} ✅`;
+  if (kept) t += `\n▽ ${kept} عليهم قيد محلي — اتشالوا من القايمة العامة والقيد المحلي شغال زي ما هو`;
+  if (failed) t += `\n❌ فشل فك ${failed} — فضلوا في القايمة، جرب تاني`;
+  return t;
+}
+
 async function powerCommands(env, msg, raw) {
   const chatId = msg.chat.id;
   const from = msg.from;
@@ -1914,6 +1937,18 @@ async function powerCommands(env, msg, raw) {
   const lvl = await levelOf(env, chatId, from.id);
   const s = await getSettings(env, chatId);
   const need = (n) => lvl >= n;
+
+  // ---- تأكيد/الغاء عمليات المسح الجماعي ----
+  if (/^(تأكيد|الغاء)$/.test(raw)) {
+    const pk = `bcf:${chatId}:${from.id}`;
+    const pend = await env.PROT.get(pk, "json");
+    if (pend) {
+      await env.PROT.delete(pk);
+      if (raw === "الغاء") { await say("⌔ اتلغى ✅"); return true; }
+      await say(await bulkClear(env, chatId, pend));
+      return true;
+    }
+  }
 
   // ---- القوائم الرئيسية ----
   if (/^(الاوامر|الأوامر|اوامر|مساعدة|help)$/i.test(raw)) { await say(MAIN_MENU, { reply_markup: mainKb() }); return true; }
@@ -2536,6 +2571,15 @@ async function powerCommands(env, msg, raw) {
     await say(t);
     return true;
   }
+  if (/^مسح المحظورين$/.test(raw)) {
+    if (!need(3)) { await say("❌ الامر ده للمدراء وفوق."); return true; }
+    const l = await env.PROT.list({ prefix: `b:${chatId}:` });
+    if (!l.keys.length) { await say("⌔ مفيش محظورين في القايمة."); return true; }
+    const ids = l.keys.map((k) => k.name.split(":")[2]);
+    await env.PROT.put(`bcf:${chatId}:${from.id}`, JSON.stringify({ kind: "lbc", ids }), { expirationTtl: 300 });
+    await say(`⌔ في الجروب ${ids.length} محظور. التأكيد هيفك حظرهم كلهم — هيقدروا يرجعوا لو معاهم دعوة.\n▽ اكتب «تأكيد» للمتابعة او «الغاء» للالغاء.`);
+    return true;
+  }
   if (/^غنيلي$/.test(raw)) {
     if (!isOn(s, "ghanyli")) { await say("⌔ غنيلي متعطله في الجروب دي."); return true; }
     await say("⌔ غنيلي متاحه في نسخة السيرفر بس 🎵");
@@ -2677,11 +2721,23 @@ async function powerCommands(env, msg, raw) {
     const t = await resolveTarget(env, msg, "");
     if (!t) { await say("❌ رد على رسالة العضو."); return true; }
     const key = (raw.includes("حظر") ? "gb:" : "gm:") + t.id;
-    if (raw.startsWith("الغاء")) { await env.PROT.delete(key); await say(`⌔ تم ${raw} لـ ${link(t)} ✅`); }
-    else {
+    if (raw === "الغاء كتم عام") {
+      await env.PROT.delete(key);
+      let note;
+      if (await env.PROT.get(`m:${chatId}:${t.id}`) || await env.PROT.get(`q:${chatId}:${t.id}`)) note = "\n▽ لسه عليه كتم/تقييد محلي في الجروب ده";
+      else { const ok = await unmuteUser(env, chatId, t.id); note = ok ? "\n▽ واتفك كتمه في الجروب ده ✅" : "\n❌ تليجرام رفض فك الكتم في الجروب ده — جرب «فك الكتم» بالرد"; }
+      await say(`⌔ تم ${raw} لـ ${link(t)} ✅${note}`);
+    } else if (raw === "الغاء حظر عام") {
+      await env.PROT.delete(key);
+      let note;
+      if (await env.PROT.get(`b:${chatId}:${t.id}`)) note = "\n▽ لسه عليه حظر محلي في الجروب ده";
+      else { const ok = await unbanUser(env, chatId, t.id); note = ok ? "\n▽ واتفك حظره في الجروب ده ✅" : "\n❌ تليجرام رفض فك الحظر في الجروب ده — جرب «فك الحظر» بالرد"; }
+      await say(`⌔ تم ${raw} لـ ${link(t)} ✅${note}`);
+    } else {
       await env.PROT.put(key, "1");
-      if (raw === "حظر عام") await banUser(env, chatId, t.id); else await muteUser(env, chatId, t.id);
-      await say(`⌔ تم ${raw} لـ ${link(t)} ✅`);
+      const ok = raw === "حظر عام" ? await banUser(env, chatId, t.id) : await muteUser(env, chatId, t.id);
+      const note = ok ? "" : "\n❌ تليجرام رفض التنفيذ في الجروب ده — القيد العام متسجل وهيتطبق لما يظهر في اي جروب";
+      await say(`⌔ تم ${raw} لـ ${link(t)} ✅${note}`);
     }
     return true;
   }
@@ -2693,9 +2749,13 @@ async function powerCommands(env, msg, raw) {
   }
   if (/^مسح (المحظورين عام|المكتومين عام)$/.test(raw)) {
     if (lvl < 7) { await say("❌ الامر ده للمطورين."); return true; }
-    const l = await env.PROT.list({ prefix: raw.includes("المحظورين") ? "gb:" : "gm:" });
-    for (const k of l.keys) await env.PROT.delete(k.name);
-    await say(`⌔ تم المسح ✅ (عدد ${l.keys.length})`);
+    const isBan = raw.includes("المحظورين");
+    const l = await env.PROT.list({ prefix: isBan ? "gb:" : "gm:" });
+    if (!l.keys.length) { await say("⌔ القايمه فاضيه."); return true; }
+    const ids = l.keys.map((k) => k.name.split(":")[1]);
+    await env.PROT.put(`bcf:${chatId}:${from.id}`, JSON.stringify({ kind: isBan ? "gbc" : "gmc", ids }), { expirationTtl: 300 });
+    const action = isBan ? "يفك حظرهم" : "يفك كتمهم";
+    await say(`⌔ في القايمة ${ids.length}. التأكيد هيشيلهم من القايمة العامة و${action} في الجروب ده (اللي عليه قيد محلي هيفضل عليه).\n▽ اكتب «تأكيد» للمتابعة او «الغاء» للالغاء.`);
     return true;
   }
   if (/^تغيير المطور الاساسي$/.test(raw)) {
