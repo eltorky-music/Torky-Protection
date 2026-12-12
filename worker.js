@@ -1443,9 +1443,11 @@ async function powerCommands(env, msg, raw) {
     const ch = await tg(env, "getChat", { chat_id: t.id });
     const bio = ch && ch.ok && ch.result.bio ? String(ch.result.bio) : "";
     const tpl = await env.PROT.get(`idtpl:${chatId}`);
+    const title = await env.PROT.get(`title:${chatId}:${t.id}`) || "عضو بالجروب";
+    const inter = pts < 5 ? `انت مش بتتفاعل لي ${pts}` : String(pts);
     const card = tpl
       ? tpl.replace(/\{name\}/g, esc(nameOf(t))).replace(/\{user\}/g, "@" + (t.username || t.id)).replace(/\{id\}/g, String(t.id)).replace(/\{rank\}/g, label).replace(/\{points\}/g, String(pts)).replace(/\{msgs\}/g, String(pts)).replace(/\{bio\}/g, bio ? esc(bio) : "مفيش").replace(/\{warns\}/g, String(warns))
-      : `⌔ الاسم: ${link(t)}\n⌔ الايدي: ${t.id}\n⌔ المعرف: @${t.username || "مفيش"}\n⌔ البايو: ${bio ? esc(bio) : "مفيش"}\n⌔ الرتبه: ${label}\n⌔ النقاط: ${pts}\n⌔ التحذيرات: ${warns}`;
+      : `⌁ ⫷ WELCOME TO GROUP ⫸ ⌁\n༄ NAME ⌁ ${link(t)}\n@ USERNAME ⌁ @${t.username || "مفيش"}\n✪ STATS ⌁ ${label}\n🜲 TITLE ⌁ ${title}\n✿ INTERACTION ⌁ ${inter}`;
     if (isOn(s, "idphoto")) {
       const p = await tg(env, "getUserProfilePhotos", { user_id: t.id, limit: 1 });
       if (p && p.ok && p.result.total_count > 0) {
