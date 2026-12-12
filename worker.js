@@ -601,7 +601,8 @@ async function whisperPrivate(env, msg) {
   if (m) {
     if (String(uid) !== m[2]) { await send(env, uid, "❌ اللينك ده مش ليك."); return true; }
     const gChat = -Number(m[1]);
-    await env.PROT.put("wh:" + uid, JSON.stringify({ chat: gChat, to: Number(m[3]) }), { expirationTtl: 900 });
+    try { await env.PROT.put("wh:" + uid, JSON.stringify({ chat: gChat, to: Number(m[3]) }), { expirationTtl: 900 }); }
+    catch (e) { await send(env, uid, "⌔ خدمة الهمسه مش متاحة مؤقتا — التخزين الداخلي واقف، جرب تاني بعد شوية."); return true; }
     await send(env, uid, "⌔ ابعت الهمسه دلوقتي في رسالة نصية، وهوصلها من غير ما حد في الجروب يشوفها 🤫\n⌔ اكتب «الغاء» لو غيرت رايك.");
     return true;
   }
@@ -618,8 +619,13 @@ async function whisperPrivate(env, msg) {
     { reply_markup: { inline_keyboard: [[{ text: "عرض الهمسه 👀", callback_data: "wh:v" }]] } });
   const mid = r && r.ok && r.result && r.result.message_id;
   if (mid) {
-    await env.PROT.put(`whm:${st.chat}:${mid}`, JSON.stringify({ to: st.to, from: uid, text: raw.slice(0, 3500), card, notify: true, read: false }), { expirationTtl: 604800 });
-    await send(env, uid, "✅ همستك اتبعتت للجروب، وهو بس اللي هيشوفها 🤫");
+    try {
+      await env.PROT.put(`whm:${st.chat}:${mid}`, JSON.stringify({ to: st.to, from: uid, text: raw.slice(0, 3500), card, notify: true, read: false }), { expirationTtl: 604800 });
+      await send(env, uid, "✅ همستك اتبعتت للجروب، وهو بس اللي هيشوفها 🤫");
+    } catch (e) {
+      await tg(env, "deleteMessage", { chat_id: st.chat, message_id: mid });
+      await send(env, uid, "❌ الهمسه ماتبعتتش — التخزين الداخلي واقف مؤقتا، جرب تاني بعد شوية.");
+    }
   } else {
     await send(env, uid, "❌ معرفتش ابعت للجروب. اتأكد إني لسه موجود فيه.");
   }
@@ -635,9 +641,11 @@ async function whisperView(env, cq) {
     await answer("الهمسة دي مش ليك 🙊", true); return;
   }
   if (g.notify && !g.read && String(cq.from.id) === String(g.to)) {
-    g.read = true;
-    await env.PROT.put(`whm:${chatId}:${mid}`, JSON.stringify(g), { expirationTtl: 604800 });
-    await tg(env, "editMessageText", { chat_id: chatId, message_id: mid, text: (g.card || "▽ همسه") + "\n✅ تم قراءة الهمسه", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "تم قراءة الهمسه ✅", callback_data: "wh:v" }]] }, disable_web_page_preview: true });
+    try {
+      g.read = true;
+      await env.PROT.put(`whm:${chatId}:${mid}`, JSON.stringify(g), { expirationTtl: 604800 });
+      await tg(env, "editMessageText", { chat_id: chatId, message_id: mid, text: (g.card || "▽ همسه") + "\n✅ تم قراءة الهمسه", parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "تم قراءة الهمسه ✅", callback_data: "wh:v" }]] }, disable_web_page_preview: true });
+    } catch (e) { g.read = false; }
   }
   let t = g.text;
   if (t.length > 197) t = t.slice(0, 194) + "...";
