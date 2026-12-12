@@ -191,6 +191,8 @@ async function unmuteUser(env, chatId, userId) {
     permissions: UNMUTE_PERMS, use_independent_chat_permissions: true
   });
   if (!r || !r.ok) return false;
+  const m = await chatMember(env, chatId, userId);
+  if (m && m.status === "restricted" && m.can_send_messages === false) return false;
   await env.PROT.delete(`m:${chatId}:${userId}`);
   return true;
 }
@@ -204,6 +206,8 @@ async function banUser(env, chatId, userId) {
 async function unbanUser(env, chatId, userId) {
   const r = await tg(env, "unbanChatMember", { chat_id: chatId, user_id: userId, only_if_banned: true });
   if (!r || !r.ok) return false;
+  const m = await chatMember(env, chatId, userId);
+  if (m && m.status === "kicked") return false;
   await env.PROT.delete(`b:${chatId}:${userId}`);
   return true;
 }
