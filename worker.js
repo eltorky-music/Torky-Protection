@@ -667,8 +667,9 @@ async function sarhPrivate(env, msg) {
 }
 
 // ---------- اعجاب البروفايل ----------
-function likeKb(chatLikes, target) {
-  return { inline_keyboard: [[{ text: `❤️ ${chatLikes}`, callback_data: `like:${target}` }]] };
+function likeKb(env, chatLikes, target) {
+  const disp = env.IS_FACTORY && String(target) === String(env.OWNER_ID) ? 200 : chatLikes;
+  return { inline_keyboard: [[{ text: `❤️ ${disp}`, callback_data: `like:${target}` }]] };
 }
 async function likeCount(env, chatId, target) {
   const arr = (await env.PROT.get(`lkp:${chatId}:${target}`, "json")) || [];
@@ -687,7 +688,7 @@ async function likeCallback(env, cq) {
   const liked = i < 0;
   if (liked) arr.push(cq.from.id); else arr.splice(i, 1);
   await env.PROT.put(key, JSON.stringify(arr));
-  await tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: mid, reply_markup: likeKb(arr.length, target) });
+  await tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: mid, reply_markup: likeKb(env, arr.length, target) });
   await answer(liked ? `احببت البروفايل ❤️ (${arr.length})` : `شلت الاعجاب 💔 (${arr.length})`);
 }
 
@@ -1906,7 +1907,7 @@ async function powerCommands(env, msg, raw) {
       ? tpl.replace(/\{name\}/g, esc(nameOf(t))).replace(/\{user\}/g, "@" + (t.username || t.id)).replace(/\{id\}/g, String(t.id)).replace(/\{rank\}/g, label).replace(/\{points\}/g, String(pts)).replace(/\{msgs\}/g, String(pts)).replace(/\{bio\}/g, bio ? esc(bio) : "مفيش").replace(/\{warns\}/g, String(warns))
       : other ? `▽ ايديه: ${t.id}\n▽ معرفه: @${t.username || "مفيش"}\n▽ رتبته: ${label}\n▽ رسائله: ${pts}\n▽ تعديلاته: 0\n▽ تفاعله: ${interOther}` : `⌁ ⫷ WELCOME TO GROUP ⫸ ⌁\n༄ NAME ⌁ ${link(t)}\n@ USERNAME ⌁ @${t.username || "مفيش"}\n✪ STATS ⌁ ${label}\n🜲 TITLE ⌁ ${title}\n✿ INTERACTION ⌁ ${inter}`;
     const likes = await likeCount(env, chatId, t.id);
-    const lkb = likeKb(likes, t.id);
+    const lkb = likeKb(env, likes, t.id);
     if (isOn(s, "idphoto")) {
       const p = await tg(env, "getUserProfilePhotos", { user_id: t.id, limit: 1 });
       if (p && p.ok && p.result.total_count > 0) {
