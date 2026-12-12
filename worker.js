@@ -67,34 +67,10 @@ async function tg(env, method, body) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body || {})
     });
-    const j = await r.json();
-    if (env.__diag) {
-      env.__diag.calls++;
-      if (/^send/.test(method)) env.__diag.replied = true;
-      if (!j || !j.ok) env.__diag.fails.push((j && j.error_code) || r.status || 0);
-    }
-    return j;
+    return await r.json();
   } catch (e) {
-    if (env.__diag) { env.__diag.calls++; env.__diag.fails.push("net"); }
     return { ok: false, error: String(e) };
   }
-}
-
-async function diagRecord(env, head) {
-  try {
-    const d = env.__diag;
-    if (!d || !d.active) return;
-    const cur = (await env.PROT.get("diag:v1", "json")) || { updates: 0, replied: 0, silent: 0, cmdSilent: 0, tgCalls: 0, tgFail: 0, byCode: {}, cmds: {}, since: Date.now() };
-    cur.updates++;
-    cur.tgCalls += d.calls;
-    if (d.replied) cur.replied++; else cur.silent++;
-    if (head) {
-      cur.cmds[head] = (cur.cmds[head] || 0) + 1;
-      if (!d.replied) cur.cmdSilent++;
-    }
-    for (const f of d.fails) { cur.tgFail++; const k = String(f); cur.byCode[k] = (cur.byCode[k] || 0) + 1; }
-    await env.PROT.put("diag:v1", JSON.stringify(cur));
-  } catch (e) {}
 }
 
 function esc(s) {
@@ -785,15 +761,6 @@ async function handleCommand(env, msg, expandedRaw) {
 
   // ---- DM / private ----
   if (isPrivate) {
-    if (isOwner && /^تشخيص$/.test(raw)) {
-      const d = (await env.PROT.get("diag:v1", "json")) || null;
-      if (!d) { await send(env, chatId, "⌔ مفيش بيانات تشخيص لسه."); return; }
-      const topCmds = Object.entries(d.cmds || {}).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => `${k}: ${v}`).join("، ");
-      const codes = Object.entries(d.byCode || {}).map(([k, v]) => `${k}: ${v}`).join("، ");
-      await send(env, chatId, `⌔ تشخيص من ${new Date(d.since).toLocaleString("en-GB")}:\n▽ تحديثات: ${d.updates} (برد: ${d.replied}، صامت: ${d.silent})\n▽ اوامر بلا رد: ${d.cmdSilent}\n▽ نداءات تليجرام: ${d.tgCalls} (فاشل: ${d.tgFail})${d.tgFail ? `\n▽ اكواد الفشل: ${codes}` : ""}\n▽ الاوامر: ${topCmds || "مفيش"}`);
-      return;
-    }
-    if (isOwner && /^تصفير تشخيص$/.test(raw)) { await env.PROT.delete("diag:v1"); if (env.__diag) env.__diag.active = false; await send(env, chatId, "⌔ اتصفر التشخيص ✅"); return; }
     if (/^(start|البداية|ابدأ)/i.test(raw)) {
       await send(env, chatId,
         `🛡 <b>${SOURCE_NAME}</b>\n\nأهلاً بيك! أنا بوت حماية من سورس التركي — بحمي الجروبات من الروابط والسبام والاختراق، بالأوامر المصرية.\n\nضيف البوت لجروبك واديله كل صلاحيات الأدمن، وبعدين ابعت «الاوامر» جوه الجروب.\n\n${DEV_LINE}`);
@@ -1223,16 +1190,6 @@ async function factoryMessage(env, msg) {
   const uid = msg.from.id;
   const raw = (msg.text || "").trim();
   const clean = raw.replace(/^⌔\s*/, "");
-
-  if (String(uid) === String(env.OWNER_ID) && /^تشخيص$/.test(clean)) {
-    const d = (await env.PROT.get("diag:v1", "json")) || null;
-    if (!d) { await sendKB(env, chatId, "⌔ مفيش بيانات تشخيص لسه."); return; }
-    const topCmds = Object.entries(d.cmds || {}).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => `${k}: ${v}`).join("، ");
-    const codes = Object.entries(d.byCode || {}).map(([k, v]) => `${k}: ${v}`).join("، ");
-    await sendKB(env, chatId, `⌔ تشخيص من ${new Date(d.since).toLocaleString("en-GB")}:\n▽ تحديثات: ${d.updates} (برد: ${d.replied}، صامت: ${d.silent})\n▽ اوامر بلا رد: ${d.cmdSilent}\n▽ نداءات تليجرام: ${d.tgCalls} (فاشل: ${d.tgFail})${d.tgFail ? `\n▽ اكواد الفشل: ${codes}` : ""}\n▽ الاوامر: ${topCmds || "مفيش"}`);
-    return;
-  }
-  if (String(uid) === String(env.OWNER_ID) && /^تصفير تشخيص$/.test(clean)) { await env.PROT.delete("diag:v1"); if (env.__diag) env.__diag.active = false; await sendKB(env, chatId, "⌔ اتصفر التشخيص ✅"); return; }
 
   if (clean === "الغاء" || clean === "إلغاء") {
     await env.PROT.delete("st:" + uid);
@@ -2984,14 +2941,11 @@ async function powerCallback(env, cq) {
 
 // ---------- Webhook ----------
 async function handleUpdate(env, update, ctx) {
-  env.__diag = { calls: 0, fails: [], replied: false, active: false };
-  let diagHead = null;
   try {
     if (update.my_chat_member) await handleMyChatMember(env, update.my_chat_member);
     if (update.callback_query) await handleCallback(env, update.callback_query);
     const msg = update.message || update.edited_message;
     if (!msg || !msg.chat) return;
-    env.__diag.active = true;
     if (msg.new_chat_members) { await handleNewMembers(env, msg); return; }
     if (msg.left_chat_member) { await handleLeftMember(env, msg); return; }
     if (msg.chat.type !== "private" && msg.from && msg.from.username) { await env.PROT.put("u:" + msg.from.username.toLowerCase(), String(msg.from.id), { expirationTtl: 2592000 }); }
@@ -3012,7 +2966,6 @@ async function handleUpdate(env, update, ctx) {
       const head0 = sp0 === -1 ? t : t.slice(0, sp0);
       const custA = await env.PROT.get(`al:${msg.chat.id}:${head0}`);
       if (custA) t = custA + (sp0 === -1 ? "" : t.slice(sp0));
-      if (BUILTIN_WORDS.has(head0)) diagHead = head0;
       if (/^(xo|اكس او|اكس أو|اكسو)$/i.test(t)) { await xoStart(env, msg); return; }
       if (/^همس[هة]$/.test(t)) { await whisperStart(env, msg); return; }
       if (/^صارحني$/.test(t)) { await sarhStart(env, msg); return; }
@@ -3030,8 +2983,6 @@ async function handleUpdate(env, update, ctx) {
     await guardMessage(env, msg);
   } catch (e) {
     // never let one update kill the webhook
-  } finally {
-    if (ctx && ctx.waitUntil) ctx.waitUntil(diagRecord(env, diagHead));
   }
 }
 
